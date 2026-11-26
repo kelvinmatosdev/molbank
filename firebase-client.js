@@ -397,6 +397,37 @@ async function createRoom({ code, name, teacherName }) {
   return loadRoomBundle(code);
 }
 
+async function saveRoomSchedule(code, sessions, exceptions) {
+  const user = requireUser();
+  const roomRef = doc(db, 'rooms', code);
+  const roomSnapshot = await getDoc(roomRef);
+  if (!roomSnapshot.exists()) throw new Error('ROOM_NOT_FOUND');
+  if (roomSnapshot.data().teacherUid !== user.uid) throw new Error('ROOM_NOT_OWNED');
+
+  const cleanSessions = (sessions || []).map((item) => ({
+    weekday: Number(item.weekday),
+    startTime: String(item.startTime || ''),
+  }));
+  const cleanExceptions = (exceptions || []).map((item) => ({
+    date: String(item.date || ''),
+    type: String(item.type || ''),
+    ...(item.type === 'aula-extra' ? { startTime: String(item.startTime || '') } : {}),
+  }));
+  const validTime = (value) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+  if (cleanSessions.some((item) => !Number.isInteger(item.weekday) || item.weekday < 0 || item.weekday > 6 || !validTime(item.startTime))) {
+    throw new Error('INVALID_ROOM_SCHEDULE');
+  }
+  if (cleanExceptions.some((item) => !/^\d{4}-\d{2}-\d{2}$/.test(item.date)
+    || !['sem-aula', 'aula-extra'].includes(item.type)
+    || (item.type === 'aula-extra' && !validTime(item.startTime)))) {
+    throw new Error('INVALID_ROOM_SCHEDULE');
+  }
+  await updateDoc(roomRef, {
+    classSchedule: cleanSessions,
+    classScheduleExceptions: cleanExceptions,
+  });
+}
+
 async function joinRoom(code, name) {
   const user = requireUser();
   const room = await getRoom(code);
@@ -485,6 +516,7 @@ window.molbankFirebase = {
   listTeacherRooms,
   listStudentRooms,
   createRoom,
+  saveRoomSchedule,
   joinRoom,
   deleteRoom,
 };

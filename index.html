@@ -289,6 +289,7 @@
         <div style="flex:1;">
           <span style="color:var(--gray); font-size:11px; display:block; margin-bottom:4px;">Código pra alunos entrarem</span>
           <strong id="teacherRoomCodeBig" style="color:var(--orange); font-family:'Space Grotesk', sans-serif; font-size:22px; letter-spacing:.1em;">—</strong>
+          <button class="schedule-link-btn" onclick="goTo('teacherSchedule')">Configurar horários de aula</button>
         </div>
         <button class="corner-btn" onclick="copyRoomCode()" style="flex-shrink:0;">Copiar</button>
       </div>
@@ -385,6 +386,27 @@
     <div class="topbar teacher-notif-topbar"><div class="greeting"><p><a style="color:var(--gray); font-size:11px; cursor:pointer;" onclick="goTo('teacher')">‹ Turma</a></p><h2>Notificações</h2></div><button class="teacher-notif-history-btn" onclick="toggleTeacherNotifHistory()">Histórico</button></div>
     <div class="content"><div id="teacherMissionAlerts"></div><div id="teacherNotifHistory" style="display:none;"></div></div>
     <div class="bottomnav" id="navTeacherNotif"></div>
+  </div>
+
+  <!-- TEACHER: FREQUÊNCIA -->
+  <div class="screen" id="screen-teacher-schedule">
+    <div class="topbar"><div class="greeting"><p><a style="color:var(--gray); font-size:11px; cursor:pointer;" onclick="goTo('teacher')">‹ Turma</a></p><h2>Horários de aula</h2></div></div>
+    <div class="content">
+      <p class="schedule-help">Configure os dias e horários em que esta turma costuma ter aula. Se houver mais de uma aula no mesmo dia, adicione cada horário separadamente. Essas informações vão definir o prazo para enviar uma justificativa de falta antes do início da aula.</p>
+      <div class="schedule-card">
+        <div class="section-title">Agenda semanal</div>
+        <div id="teacherScheduleRows"></div>
+        <button class="btn btn-dark" style="width:100%; margin-top:10px;" onclick="addScheduleSession()">＋ Adicionar dia e horário</button>
+      </div>
+      <div class="schedule-card">
+        <div class="section-title">Exceções de data</div>
+        <p class="schedule-help">Use para marcar um dia sem aula ou adicionar uma aula fora da agenda semanal.</p>
+        <div id="teacherScheduleExceptionRows"></div>
+        <button class="btn btn-dark" style="width:100%; margin-top:10px;" onclick="addScheduleException()">＋ Adicionar exceção</button>
+      </div>
+      <button class="btn btn-primary" id="saveTeacherScheduleBtn" style="width:100%; margin:4px 0 20px;" onclick="saveTeacherSchedule()">Salvar horários</button>
+    </div>
+    <div class="bottomnav" id="navTeacherSchedule"></div>
   </div>
 
   <!-- TEACHER: FREQUÊNCIA -->

@@ -982,6 +982,8 @@ function firebaseErrorMessage(error){
   if(code.includes('network-request-failed')) return 'Não consegui conectar. Confira a internet e tente de novo.';
   if(code.includes('ROOM_CODE_TAKEN')) return 'Esse código já está em uso. Tente criar a turma novamente.';
   if(code.includes('ROOM_NOT_OWNED')) return 'Essa turma pertence a outra conta.';
+  if(code.includes('INVALID_ROOM_SCHEDULE')) return 'Confira os dias, horários e datas da agenda.';
+  if(code.includes('ROOM_NOT_FOUND')) return 'Não encontrei essa turma. Atualize a página e tente de novo.';
   if(code.includes('PROFILE_NOT_FOUND')) return 'Não encontrei o perfil dessa conta. Tente criar a conta novamente.';
   if(code.includes('permission-denied')) return 'O Firebase ainda está bloqueando o acesso. Precisamos publicar as regras seguras do banco.';
   return 'Não consegui concluir. Confira os dados e tente novamente.';
@@ -1375,6 +1377,7 @@ function goTo(page){
   if(page==='teacher'){ renderTeacher(); switchScreen('screen-teacher'); buildNav('navTeacher','teacher'); }
   if(page==='teacherStudents'){ renderTeacher(); switchScreen('screen-teacher-students'); buildNav('navTeacherStudents','students'); }
   if(page==='teacherNotif'){ teacherNotifHistoryVisible = false; renderTeacher(); switchScreen('screen-teacher-notif'); buildNav('navTeacherNotif','notif'); }
+  if(page==='teacherSchedule'){ renderTeacherSchedule(); switchScreen('screen-teacher-schedule'); buildNav('navTeacherSchedule','teacher'); }
   if(page==='teacherFreq'){ renderFrequencia(); switchScreen('screen-teacher-freq'); buildNav('navTeacherFreq','freq'); }
   if(page==='teacherPerfil'){ renderTeacherPerfil(); switchScreen('screen-teacher-perfil'); buildNav('navTeacherPerfil','teacher'); }
   if(page==='sobre'){
@@ -2367,6 +2370,110 @@ async function createRoom(){
     showToast('Turma criada! Código: ' + code);
   } catch(error){
     showToast(firebaseErrorMessage(error));
+  }
+}
+
+const SCHEDULE_WEEKDAYS = [
+  { value: 1, label: 'Segunda-feira' },
+  { value: 2, label: 'Terça-feira' },
+  { value: 3, label: 'Quarta-feira' },
+  { value: 4, label: 'Quinta-feira' },
+  { value: 5, label: 'Sexta-feira' },
+  { value: 6, label: 'Sábado' },
+  { value: 0, label: 'Domingo' },
+];
+
+function renderTeacherSchedule(){
+  const room = rooms[state.teacherRoomCode];
+  if(!room) return;
+  const weekdayOptions = SCHEDULE_WEEKDAYS.map(day=>`<option value="${day.value}">${day.label}</option>`).join('');
+  const scheduleRows = Array.isArray(room.classSchedule) ? room.classSchedule : [];
+  const exceptionRows = Array.isArray(room.classScheduleExceptions) ? room.classScheduleExceptions : [];
+  document.getElementById('teacherScheduleRows').innerHTML = scheduleRows.length
+    ? scheduleRows.map(session=>`<div class="schedule-row"><select aria-label="Dia da aula">${weekdayOptions}</select><input type="time" aria-label="Hora de início da aula" value="${session.startTime || ''}"><button class="schedule-remove-btn" type="button" onclick="this.parentElement.remove()" aria-label="Remover horário">Remover</button></div>`).join('')
+    : '<p class="schedule-empty">Nenhum horário semanal adicionado ainda.</p>';
+  document.querySelectorAll('#teacherScheduleRows .schedule-row').forEach((row,index)=>{
+    const day = scheduleRows[index]?.weekday;
+    if(day !== undefined) row.querySelector('select').value = String(day);
+  });
+  document.getElementById('teacherScheduleExceptionRows').innerHTML = exceptionRows.length
+    ? exceptionRows.map(item=>`<div class="schedule-exception-row"><input type="date" aria-label="Data da exceção" value="${item.date || ''}"><select aria-label="Tipo de exceção" onchange="toggleScheduleExceptionTime(this)"><option value="sem-aula">Sem aula</option><option value="aula-extra">Aula extra</option></select><input class="schedule-extra-time" type="time" aria-label="Hora de início da aula extra" value="${item.startTime || ''}" style="display:${item.type === 'aula-extra' ? 'block' : 'none'}"><button class="schedule-remove-btn" type="button" onclick="this.parentElement.remove()" aria-label="Remover exceção">Remover</button></div>`).join('')
+    : '<p class="schedule-empty">Nenhuma exceção de data adicionada.</p>';
+  document.querySelectorAll('#teacherScheduleExceptionRows .schedule-exception-row').forEach((row,index)=>{
+    row.querySelector('select').value = exceptionRows[index]?.type || 'sem-aula';
+    toggleScheduleExceptionTime(row.querySelector('select'));
+  });
+}
+
+function addScheduleSession(){
+  const container = document.getElementById('teacherScheduleRows');
+  container.querySelector('.schedule-empty')?.remove();
+  const options = SCHEDULE_WEEKDAYS.map(day=>`<option value="${day.value}">${day.label}</option>`).join('');
+  container.insertAdjacentHTML('beforeend', `<div class="schedule-row"><select aria-label="Dia da aula">${options}</select><input type="time" aria-label="Hora de início da aula"><button class="schedule-remove-btn" type="button" onclick="this.parentElement.remove()" aria-label="Remover horário">Remover</button></div>`);
+}
+
+function addScheduleException(){
+  const container = document.getElementById('teacherScheduleExceptionRows');
+  container.querySelector('.schedule-empty')?.remove();
+  container.insertAdjacentHTML('beforeend', '<div class="schedule-exception-row"><input type="date" aria-label="Data da exceção"><select aria-label="Tipo de exceção" onchange="toggleScheduleExceptionTime(this)"><option value="sem-aula">Sem aula</option><option value="aula-extra">Aula extra</option></select><input class="schedule-extra-time" type="time" aria-label="Hora de início da aula extra" style="display:none"><button class="schedule-remove-btn" type="button" onclick="this.parentElement.remove()" aria-label="Remover exceção">Remover</button></div>');
+}
+
+function toggleScheduleExceptionTime(select){
+  const timeInput = select.parentElement.querySelector('.schedule-extra-time');
+  timeInput.style.display = select.value === 'aula-extra' ? 'block' : 'none';
+  if(select.value !== 'aula-extra') timeInput.value = '';
+}
+
+function readTeacherSchedule(){
+  const sessions = [...document.querySelectorAll('#teacherScheduleRows .schedule-row')].map(row=>({
+    weekday: Number(row.querySelector('select').value),
+    startTime: row.querySelector('input[type="time"]').value,
+  }));
+  const exceptions = [...document.querySelectorAll('#teacherScheduleExceptionRows .schedule-exception-row')].map(row=>({
+    date: row.querySelector('input[type="date"]').value,
+    type: row.querySelector('select').value,
+    ...(row.querySelector('select').value === 'aula-extra' ? { startTime: row.querySelector('.schedule-extra-time').value } : {}),
+  }));
+  return { sessions, exceptions };
+}
+
+async function saveTeacherSchedule(){
+  const room = rooms[state.teacherRoomCode];
+  if(!room) return;
+  if(!room.isCloud){ showToast('Entre na sua conta para salvar os horários'); return; }
+  const { sessions, exceptions } = readTeacherSchedule();
+  if(sessions.some(item=>!item.startTime)) { showToast('Preencha o horário de início de cada aula'); return; }
+  const sessionKeys = sessions.map(item=>`${item.weekday}-${item.startTime}`);
+  if(new Set(sessionKeys).size !== sessionKeys.length) { showToast('Esse dia e horário já foi adicionado'); return; }
+  if(exceptions.some(item=>!item.date || (item.type === 'aula-extra' && !item.startTime))) {
+    showToast('Preencha a data e o horário das aulas extras'); return;
+  }
+  const exceptionsByDate = new Map();
+  exceptions.forEach(item=>{
+    if(!exceptionsByDate.has(item.date)) exceptionsByDate.set(item.date, []);
+    exceptionsByDate.get(item.date).push(item);
+  });
+  for(const dateItems of exceptionsByDate.values()){
+    if(dateItems.some(item=>item.type === 'sem-aula') && dateItems.length > 1){
+      showToast('Em cada data, escolha sem aula ou uma ou mais aulas extras'); return;
+    }
+    const extraTimes = dateItems.filter(item=>item.type === 'aula-extra').map(item=>item.startTime);
+    if(new Set(extraTimes).size !== extraTimes.length){ showToast('Essa aula extra já foi adicionada nessa data'); return; }
+  }
+  const button = document.getElementById('saveTeacherScheduleBtn');
+  button.disabled = true;
+  button.textContent = 'Salvando…';
+  try{
+    const api = await firebaseApi();
+    await api.saveRoomSchedule(room.code, sessions, exceptions);
+    room.classSchedule = sessions;
+    room.classScheduleExceptions = exceptions;
+    showToast('Horários salvos');
+  } catch(error){
+    showToast(firebaseErrorMessage(error));
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Salvar horários';
   }
 }
 
