@@ -284,14 +284,15 @@
       <div class="avatar" id="teacherAvatar" onclick="goTo('teacherPerfil')">B</div>
     </div>
     <div class="content">
-      <div class="code-display" style="background:var(--gray-light); border-color:rgba(46,196,182,.7); display:flex; align-items:center; gap:14px; text-align:left;">
+      <div class="code-display teacher-room-code-panel" style="background:var(--gray-light); border-color:rgba(46,196,182,.7); display:flex; align-items:center; gap:14px; text-align:left;">
         <div id="teacherRoomQR" onclick="openQrFullscreen()" style="width:64px; height:64px; border-radius:10px; background:#fff; flex-shrink:0; display:flex; align-items:center; justify-content:center; cursor:pointer; overflow:hidden;"></div>
         <div style="flex:1;">
           <span style="color:var(--gray); font-size:11px; display:block; margin-bottom:4px;">Código pra alunos entrarem</span>
           <strong id="teacherRoomCodeBig" style="color:var(--orange); font-family:'Space Grotesk', sans-serif; font-size:22px; letter-spacing:.1em;">—</strong>
-          <button class="schedule-link-btn" onclick="goTo('teacherSchedule')">Configurar horários de aula</button>
         </div>
         <button class="corner-btn" onclick="copyRoomCode()" style="flex-shrink:0;">Copiar</button>
+        <button class="teacher-schedule-open-btn" type="button" onclick="goTo('teacherSchedule')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg> Horários de aula</button>
+        <div id="teacherScheduleSummary" class="teacher-schedule-summary"></div>
       </div>
 
       <div class="balance-card">

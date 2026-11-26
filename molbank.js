@@ -2383,6 +2383,22 @@ const SCHEDULE_WEEKDAYS = [
   { value: 0, label: 'Domingo' },
 ];
 
+function renderTeacherScheduleSummary(room){
+  const summary = document.getElementById('teacherScheduleSummary');
+  if(!summary || !room) return;
+  const sessions = Array.isArray(room.classSchedule) ? room.classSchedule : [];
+  const exceptions = Array.isArray(room.classScheduleExceptions) ? room.classScheduleExceptions : [];
+  const weeklyText = sessions
+    .slice()
+    .sort((a,b)=>SCHEDULE_WEEKDAYS.findIndex(day=>day.value===a.weekday)-SCHEDULE_WEEKDAYS.findIndex(day=>day.value===b.weekday) || a.startTime.localeCompare(b.startTime))
+    .map(item=>`${SCHEDULE_WEEKDAYS.find(day=>day.value===item.weekday)?.label || 'Dia'} ${item.startTime}`)
+    .join(' · ');
+  const exceptionText = exceptions.length
+    ? `${exceptions.length} exceção${exceptions.length === 1 ? '' : 'ões'} de data cadastrada${exceptions.length === 1 ? '' : 's'}`
+    : '';
+  summary.textContent = [weeklyText && `Agenda: ${weeklyText}`, exceptionText].filter(Boolean).join('  |  ') || 'Nenhum horário salvo ainda.';
+}
+
 function renderTeacherSchedule(){
   const room = rooms[state.teacherRoomCode];
   if(!room) return;
@@ -2468,6 +2484,7 @@ async function saveTeacherSchedule(){
     await api.saveRoomSchedule(room.code, sessions, exceptions);
     room.classSchedule = sessions;
     room.classScheduleExceptions = exceptions;
+    renderTeacherScheduleSummary(room);
     showToast('Horários salvos');
   } catch(error){
     showToast(firebaseErrorMessage(error));
@@ -2709,6 +2726,7 @@ function renderTeacher(){
   if(!room) return;
   room.teacherAlerts = room.teacherAlerts || [];
   renderTeacherAvisosCard(room);
+  renderTeacherScheduleSummary(room);
   const total = room.students.reduce((sum,s)=>sum+s.coins,0);
   const queue = room.students.filter(s=>s.mission && s.mission.status==='pendente')
     .sort((a,b)=>{
