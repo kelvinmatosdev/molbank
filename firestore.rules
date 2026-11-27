@@ -45,7 +45,7 @@ service cloud.firestore {
         let room = get(/databases/$(database)/documents/rooms/$(roomCode)).data;
         let localStart = data.classStartsAt - duration.value(room.classTimezoneOffsetMinutes, 'm');
         let dateOrdinal = data.year * 10000 + data.month * 100 + data.day;
-        let localWeekday = localStart.dayOfWeek() == 1 ? 0 : localStart.dayOfWeek() - 1;
+        let localWeekday = localStart.dayOfWeek() == 7 ? 0 : localStart.dayOfWeek();
         let weeklySession = room.classSchedule.hasAny([{
           'weekday': data.weekday,
           'startTime': data.startTime,
