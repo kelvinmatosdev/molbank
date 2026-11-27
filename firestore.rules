@@ -41,6 +41,40 @@ service cloud.firestore {
     }
 
     match /rooms/{roomCode} {
+      function validAbsenceSession(data) {
+        let room = get(/databases/$(database)/documents/rooms/$(roomCode)).data;
+        let localStart = data.classStartsAt - duration.value(room.classTimezoneOffsetMinutes, 'm');
+        let dateOrdinal = data.year * 10000 + data.month * 100 + data.day;
+        let localWeekday = localStart.dayOfWeek() == 1 ? 0 : localStart.dayOfWeek() - 1;
+        let weeklySession = room.classSchedule.hasAny([{
+          'weekday': data.weekday,
+          'startTime': data.startTime,
+          'startHour': data.startHour,
+          'startMinute': data.startMinute
+        }]);
+        let extraSession = room.classExtraSessions.hasAny([{
+          'dateOrdinal': dateOrdinal,
+          'weekday': data.weekday,
+          'startTime': data.startTime,
+          'startHour': data.startHour,
+          'startMinute': data.startMinute
+        }]);
+        let noLesson = room.classNoLessonDates.hasAny([dateOrdinal]);
+        return room.classTimezoneOffsetMinutes is int
+          && data.classStartsAt == timestamp.date(data.year, data.month, data.day)
+            + duration.value(room.classTimezoneOffsetMinutes, 'm')
+            + duration.value(data.startHour, 'h')
+            + duration.value(data.startMinute, 'm')
+          && localStart.year() == data.year
+          && localStart.month() == data.month
+          && localStart.day() == data.day
+          && localWeekday == data.weekday
+          && localStart.hours() == data.startHour
+          && localStart.minutes() == data.startMinute
+          && ((weeklySession && !noLesson) || extraSession)
+          && data.classStartsAt > request.time;
+      }
+
       function validStorePurchase(itemName, cost) {
         return (itemName == 'Dica' && cost == 8)
           || (itemName == 'Verificação' && cost == 8)
@@ -269,6 +303,62 @@ service cloud.firestore {
 
         allow delete: if ownsRoom(roomCode)
           || (signedIn() && resource.data.memberUid == request.auth.uid);
+      }
+
+      match /absenceRequests/{requestId} {
+        allow get: if signedIn()
+          && (ownsRoom(roomCode) || resource.data.studentUid == request.auth.uid);
+
+        allow list: if ownsRoom(roomCode)
+          || (signedIn() && resource.data.studentUid == request.auth.uid);
+
+        allow create: if signedIn()
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'aluno'
+          && exists(/databases/$(database)/documents/rooms/$(roomCode)/members/$(request.auth.uid))
+          && request.resource.data.keys().hasOnly([
+            'studentUid', 'studentName', 'studentEmail', 'year', 'month', 'day', 'dateOrdinal',
+            'weekday', 'startTime', 'startHour', 'startMinute', 'classStartsAt',
+            'reason', 'otherReason', 'status', 'createdAt'
+          ])
+          && request.resource.data.keys().hasAll([
+            'studentUid', 'studentName', 'studentEmail', 'year', 'month', 'day', 'dateOrdinal',
+            'weekday', 'startTime', 'startHour', 'startMinute', 'classStartsAt',
+            'reason', 'status', 'createdAt'
+          ])
+          && request.resource.data.studentUid == request.auth.uid
+          && request.resource.data.studentName == get(/databases/$(database)/documents/rooms/$(roomCode)/members/$(request.auth.uid)).data.nome
+          && request.resource.data.studentEmail == request.auth.token.email
+          && request.resource.data.year is int
+          && request.resource.data.month is int
+          && request.resource.data.day is int
+          && request.resource.data.dateOrdinal == request.resource.data.year * 10000
+            + request.resource.data.month * 100 + request.resource.data.day
+          && request.resource.data.weekday is int
+          && request.resource.data.weekday >= 0
+          && request.resource.data.weekday <= 6
+          && request.resource.data.startTime is string
+          && request.resource.data.startHour is int
+          && request.resource.data.startMinute is int
+          && request.resource.data.classStartsAt is timestamp
+          && request.resource.data.reason in ['medico', 'falecimento', 'religioso', 'outro']
+          && (!request.resource.data.keys().hasAny(['otherReason'])
+            || request.resource.data.reason == 'outro')
+          && (request.resource.data.reason != 'outro'
+            || (request.resource.data.otherReason is string
+              && request.resource.data.otherReason.size() > 0
+              && request.resource.data.otherReason.size() <= 300))
+          && request.resource.data.status == 'pendente'
+          && request.resource.data.createdAt == request.time
+          && validAbsenceSession(request.resource.data);
+
+        allow update: if ownsRoom(roomCode)
+          && resource.data.status == 'pendente'
+          && request.resource.data.status in ['aprovado', 'rejeitado']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt'])
+          && request.resource.data.decidedAt is timestamp;
+
+        allow delete: if ownsRoom(roomCode)
+          || (signedIn() && resource.data.studentUid == request.auth.uid);
       }
 
       match /announcements/{announcementId} {

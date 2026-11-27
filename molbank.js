@@ -983,6 +983,8 @@ function firebaseErrorMessage(error){
   if(code.includes('ROOM_CODE_TAKEN')) return 'Esse código já está em uso. Tente criar a turma novamente.';
   if(code.includes('ROOM_NOT_OWNED')) return 'Essa turma pertence a outra conta.';
   if(code.includes('INVALID_ROOM_SCHEDULE')) return 'Confira os dias, horários e datas da agenda.';
+  if(code.includes('ABSENCE_REQUEST_TOO_LATE')) return 'O início da aula já passou. A justificativa precisa ser enviada antes.';
+  if(code.includes('ABSENCE_REQUEST_NOT_ALLOWED')) return 'Não consegui validar sua turma e sua conta para enviar a justificativa.';
   if(code.includes('ROOM_NOT_FOUND')) return 'Não encontrei essa turma. Atualize a página e tente de novo.';
   if(code.includes('PROFILE_NOT_FOUND')) return 'Não encontrei o perfil dessa conta. Tente criar a conta novamente.';
   if(code.includes('permission-denied')) return 'O Firebase ainda está bloqueando o acesso. Precisamos publicar as regras seguras do banco.';
@@ -1016,6 +1018,8 @@ function replaceCloudRooms(list, uid){
 
 const cloudProgressSubscriptions = new Map();
 const cloudStoreRequestSubscriptions = new Map();
+const cloudAbsenceRequestSubscriptions = new Map();
+const cloudRoomScheduleSubscriptions = new Map();
 const cloudAnnouncementSubscriptions = new Map();
 const cloudAnnouncementCommentSubscriptions = new Map();
 
@@ -1024,6 +1028,10 @@ function stopCloudProgressSync(){
   cloudProgressSubscriptions.clear();
   cloudStoreRequestSubscriptions.forEach(unsubscribe=>unsubscribe());
   cloudStoreRequestSubscriptions.clear();
+  cloudAbsenceRequestSubscriptions.forEach(unsubscribe=>unsubscribe());
+  cloudAbsenceRequestSubscriptions.clear();
+  cloudRoomScheduleSubscriptions.forEach(unsubscribe=>unsubscribe());
+  cloudRoomScheduleSubscriptions.clear();
   cloudAnnouncementSubscriptions.forEach(unsubscribe=>unsubscribe());
   cloudAnnouncementSubscriptions.clear();
   cloudAnnouncementCommentSubscriptions.forEach(unsubscribe=>unsubscribe());
@@ -1037,6 +1045,12 @@ function stopCloudRoomProgressSync(code){
   const requestUnsubscribe = cloudStoreRequestSubscriptions.get(code);
   if(requestUnsubscribe) requestUnsubscribe();
   cloudStoreRequestSubscriptions.delete(code);
+  const absenceUnsubscribe = cloudAbsenceRequestSubscriptions.get(code);
+  if(absenceUnsubscribe) absenceUnsubscribe();
+  cloudAbsenceRequestSubscriptions.delete(code);
+  const scheduleUnsubscribe = cloudRoomScheduleSubscriptions.get(code);
+  if(scheduleUnsubscribe) scheduleUnsubscribe();
+  cloudRoomScheduleSubscriptions.delete(code);
   const announcementUnsubscribe = cloudAnnouncementSubscriptions.get(code);
   if(announcementUnsubscribe) announcementUnsubscribe();
   cloudAnnouncementSubscriptions.delete(code);
@@ -1173,6 +1187,36 @@ function watchCloudStoreBonusRequests(code){
   cloudStoreRequestSubscriptions.set(code, unsubscribe);
 }
 
+function watchCloudAbsenceRequests(code){
+  if(cloudAbsenceRequestSubscriptions.has(code) || !rooms[code]?.isCloud || !window.molbankFirebase) return;
+  const api = window.molbankFirebase;
+  const studentUid = state.role === 'aluno' ? state.uid : '';
+  const unsubscribe = api.subscribeAbsenceRequests(code, studentUid, requests=>{
+    const room = rooms[code];
+    if(!room?.isCloud) return;
+    room.absenceRequests = requests;
+    refreshProgressView(code);
+  }, ()=>{
+    cloudAbsenceRequestSubscriptions.delete(code);
+    if(Date.now() - progressSyncErrorShownAt > 5000){
+      progressSyncErrorShownAt = Date.now();
+      showToast('Não consegui sincronizar as justificativas. Confira as regras do Firestore.');
+    }
+  });
+  cloudAbsenceRequestSubscriptions.set(code, unsubscribe);
+}
+
+function watchCloudRoomSchedule(code){
+  if(cloudRoomScheduleSubscriptions.has(code) || !rooms[code]?.isCloud || !window.molbankFirebase) return;
+  const unsubscribe = window.molbankFirebase.subscribeRoomSchedule(code, schedule=>{
+    const room = rooms[code];
+    if(!room?.isCloud) return;
+    Object.assign(room,schedule);
+    refreshProgressView(code);
+  }, ()=>showToast('Não consegui atualizar os horários da turma.'));
+  cloudRoomScheduleSubscriptions.set(code,unsubscribe);
+}
+
 function refreshProgressView(code){
   const activeScreen = document.querySelector('.screen.active')?.id;
   if(state.role === 'professor' && state.teacherRoomCode === code){
@@ -1188,16 +1232,41 @@ function refreshProgressView(code){
 
   if(state.role !== 'aluno' || state.roomCode !== code) return;
   if(activeScreen === 'screen-home') renderHome();
+  else if(activeScreen === 'screen-attendance-calendar') renderStudentAttendanceCalendar();
   else if(activeScreen === 'screen-notas') renderNotas();
   else if(activeScreen === 'screen-ranking') renderRanking();
   else if(activeScreen === 'screen-loja') renderStore();
   else if(activeScreen === 'screen-missao') renderMissao();
 }
 
+function absenceReasonLabel(request){
+  const labels = {
+    medico:'Consulta médica ou odontológica',
+    falecimento:'Falecimento de parente',
+    religioso:'Dia de guarda religiosa',
+    outro:'Outro motivo',
+  };
+  return labels[request.reason] || 'Motivo não informado';
+}
+
+async function decideAbsenceRequest(requestId,status){
+  const room = rooms[state.teacherRoomCode];
+  if(!room?.isCloud) return;
+  try{
+    const api = await firebaseApi();
+    await api.resolveAbsenceRequest(room.code,requestId,status);
+    showToast(status === 'aprovado' ? 'Justificativa aprovada.' : 'Justificativa recusada.');
+  }catch(error){
+    showToast(firebaseErrorMessage(error));
+  }
+}
+
 function watchCloudRoomProgress(code){
   if(cloudProgressSubscriptions.has(code) || !rooms[code]?.isCloud || !window.molbankFirebase) return;
   const api = window.molbankFirebase;
   watchCloudAnnouncements(code);
+  watchCloudAbsenceRequests(code);
+  watchCloudRoomSchedule(code);
   const unsubscribe = api.subscribeRoomMembers(code, memberRows=>{
     const room = rooms[code];
     if(!room?.isCloud) return;
@@ -1374,6 +1443,7 @@ function goTo(page){
   if(page==='perfil'){ renderPerfil(); switchScreen('screen-perfil'); buildNav('navPerfil','perfil'); }
   if(page==='notas'){ renderNotas(); switchScreen('screen-notas'); buildNav('navNotas','home'); }
   if(page==='home'){ renderHome(); switchScreen('screen-home'); buildNav('navStudent','home'); }
+  if(page==='attendanceCalendar'){ attendanceCalendarYear = new Date().getFullYear(); attendanceCalendarSelectedDate = ''; renderStudentAttendanceCalendar(); switchScreen('screen-attendance-calendar'); buildNav('navAttendanceCalendar','home'); }
   if(page==='teacher'){ renderTeacher(); switchScreen('screen-teacher'); buildNav('navTeacher','teacher'); }
   if(page==='teacherStudents'){ renderTeacher(); switchScreen('screen-teacher-students'); buildNav('navTeacherStudents','students'); }
   if(page==='teacherNotif'){ teacherNotifHistoryVisible = false; renderTeacher(); switchScreen('screen-teacher-notif'); buildNav('navTeacherNotif','notif'); }
@@ -1595,6 +1665,202 @@ function renderHome(){
     row.innerHTML = `<div class="activity-ic ${a.pos?'pos':'neg'}">${a.icon}</div><div class="activity-text"><p>${formatMissionActivityLabel(a.label)}</p><span>${isMissionActivity ? formatActivityDate(a.ts) : timeAgo(a.ts)}</span></div>${amount !== 0 || !isMissionActivity ? `<div class="activity-amount ${a.pos?'pos':'neg'}">${a.pos?'+':''}${a.amount}${isMissionActivity && amount !== 0 ? ' mol' : ''}</div>` : ''}`;
     list.appendChild(row);
   });
+}
+
+let attendanceCalendarYear = new Date().getFullYear();
+let attendanceCalendarSelectedDate = '';
+
+function classTimesForDate(room, date){
+  const dateKey = attendanceDateKey(date);
+  const exceptions = (room.classScheduleExceptions || []).filter(item=>item.date === dateKey);
+  if(exceptions.some(item=>item.type === 'sem-aula')) return [];
+  const extraTimes = exceptions.filter(item=>item.type === 'aula-extra' && item.startTime).map(item=>item.startTime).sort();
+  if(extraTimes.length) return extraTimes;
+  return (room.classSchedule || [])
+    .filter(item=>Number(item.weekday) === date.getDay() && item.startTime)
+    .map(item=>item.startTime)
+    .sort();
+}
+
+function classSessionsForDate(room, date){
+  const dateKey = attendanceDateKey(date);
+  const exceptions = (room.classScheduleExceptions || []).filter(item=>item.date === dateKey);
+  if(exceptions.some(item=>item.type === 'sem-aula')) return [];
+  const extraSessions = exceptions.filter(item=>item.type === 'aula-extra' && item.startTime)
+    .map(item=>({ weekday:date.getDay(), startTime:item.startTime })).sort((a,b)=>a.startTime.localeCompare(b.startTime));
+  if(extraSessions.length) return extraSessions;
+  return (room.classSchedule || [])
+    .filter(item=>Number(item.weekday) === date.getDay() && item.startTime)
+    .map(item=>({ weekday:Number(item.weekday), startTime:item.startTime }))
+    .sort((a,b)=>a.startTime.localeCompare(b.startTime));
+}
+
+function absenceRequestsForStudent(room, studentUid){
+  return (room?.absenceRequests || []).filter(request=>request.studentUid === studentUid);
+}
+
+function approvedAbsenceForStudentDate(room, studentUid, dateKey){
+  const [year,month,day] = dateKey.split('-').map(Number);
+  const ordinal = year * 10000 + month * 100 + day;
+  const student = room?.students?.find(item=>(item.uid || item.matricula) === studentUid);
+  if(attendanceRecordForDate(student,dateKey)?.status === 'presente') return null;
+  return absenceRequestsForStudent(room,studentUid).find(request=>request.dateOrdinal === ordinal && request.status === 'aprovado') || null;
+}
+
+function classStartTimestamp(dateKey, startTime, timezoneOffsetMinutes){
+  const [year,month,day] = dateKey.split('-').map(Number);
+  const [hour,minute] = startTime.split(':').map(Number);
+  return Date.UTC(year,month-1,day,hour,minute) + Number(timezoneOffsetMinutes) * 60000;
+}
+
+function attendanceRecordForDate(student, dateKey){
+  return (student?.attendanceHistory || []).find(record=>record.dateKey === dateKey) || null;
+}
+
+function renderStudentAttendanceCalendar(){
+  const room = rooms[state.roomCode];
+  const me = getMe();
+  const grid = document.getElementById('attendanceYearGrid');
+  const notice = document.getElementById('attendanceScheduleNotice');
+  if(!room || !me){
+    notice.style.display = 'block';
+    notice.textContent = 'Entre em uma turma para consultar a frequência.';
+    grid.innerHTML = '';
+    document.getElementById('attendanceDateDetail').textContent = '';
+    return;
+  }
+
+  const hasSchedule = (Array.isArray(room.classSchedule) && room.classSchedule.length > 0)
+    || (room.classScheduleExceptions || []).some(item=>item.type === 'aula-extra');
+  notice.style.display = hasSchedule ? 'none' : 'block';
+  notice.textContent = hasSchedule ? '' : 'O professor ainda não cadastrou os horários desta turma. O calendário mostra os registros que já existem; pedidos de justificativa ficam indisponíveis até essa configuração.';
+  document.getElementById('attendanceCalendarYearLabel').textContent = String(attendanceCalendarYear);
+  const records = new Map((me.attendanceHistory || []).filter(item=>item?.dateKey).map(item=>[item.dateKey,item]));
+  const monthNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  const weekHeaders = ['S','T','Q','Q','S','S','D'].map(label=>`<span class="mini-month-weekday">${label}</span>`).join('');
+  let monthsHtml = '';
+  for(let month=0;month<12;month++){
+    const firstOffset = (new Date(attendanceCalendarYear,month,1).getDay()+6)%7;
+    const daysInMonth = new Date(attendanceCalendarYear,month+1,0).getDate();
+    let daysHtml = Array(firstOffset).fill('<span class="mini-month-blank"></span>').join('');
+    for(let day=1;day<=daysInMonth;day++){
+      const date = new Date(attendanceCalendarYear,month,day);
+      const key = attendanceDateKey(date);
+      const times = classTimesForDate(room,date);
+      const record = records.get(key);
+      const justified = approvedAbsenceForStudentDate(room,me.uid,key);
+      const relevant = times.length > 0 || Boolean(record) || Boolean(justified);
+      const statusClass = justified ? 'is-justified' : record?.status === 'presente' ? 'is-present' : record?.status === 'falta' ? 'is-absent' : times.length ? 'is-scheduled' : '';
+      const selectedClass = key === attendanceCalendarSelectedDate ? ' selected' : '';
+      const content = `<span class="mini-month-day-number">${day}</span>${statusClass ? '<i aria-hidden="true"></i>' : ''}`;
+      daysHtml += relevant
+        ? `<button class="mini-month-day ${justified ? 'is-justified' : statusClass}${selectedClass}" type="button" data-date="${key}" aria-label="${day} de ${monthNames[month]}${justified ? ', falta justificada' : record ? `, ${record.status === 'presente' ? 'presença' : 'falta'} registrada` : ', aula prevista'}">${content}</button>`
+        : `<span class="mini-month-day empty">${content}</span>`;
+    }
+    monthsHtml += `<section class="mini-month"><h3>${monthNames[month]}</h3><div class="mini-month-grid">${weekHeaders}${daysHtml}</div></section>`;
+  }
+  grid.innerHTML = monthsHtml;
+  grid.onclick = event=>{
+    const dayButton = event.target.closest('[data-date]');
+    if(!dayButton) return;
+    attendanceCalendarSelectedDate = dayButton.dataset.date;
+    renderStudentAttendanceCalendar();
+  };
+  renderAttendanceDateDetail(room,me,attendanceCalendarSelectedDate);
+}
+
+function renderAttendanceDateDetail(room, student, dateKey){
+  const detail = document.getElementById('attendanceDateDetail');
+  if(!dateKey){
+    detail.innerHTML = '<p>Toque em um dia destacado para ver os detalhes da aula.</p>';
+    return;
+  }
+  const [year,month,day] = dateKey.split('-').map(Number);
+  const date = new Date(year,month-1,day);
+  const times = classTimesForDate(room,date);
+  const sessions = classSessionsForDate(room,date);
+  const record = attendanceRecordForDate(student,dateKey);
+  const existingRequest = absenceRequestsForStudent(room,student.uid).find(request=>request.dateOrdinal === Number(dateKey.replace(/-/g,'')));
+  const justified = Boolean(approvedAbsenceForStudentDate(room,student.uid,dateKey));
+  const dateTitle = formatAttendanceDate(dateKey);
+  const status = record?.status === 'presente' ? 'Presença registrada' : justified || record?.status === 'justificada' ? 'Falta justificada pela professora' : existingRequest?.status === 'pendente' ? 'Justificativa aguardando análise da professora' : existingRequest?.status === 'rejeitado' ? 'Justificativa recusada' : record?.status === 'falta' ? 'Falta registrada' : times.length ? 'Aula prevista, sem chamada registrada' : 'Registro de frequência';
+  detail.innerHTML = '';
+  const title = document.createElement('strong');
+  title.textContent = dateTitle;
+  const stateLabel = document.createElement('p');
+  stateLabel.className = record?.status === 'presente' ? 'attendance-status-present' : justified || record?.status === 'justificada' ? 'attendance-status-justified' : record?.status === 'falta' ? 'attendance-status-absent' : '';
+  stateLabel.textContent = status;
+  const timesLabel = document.createElement('p');
+  timesLabel.textContent = times.length ? `Início${times.length > 1 ? 's' : ''} da aula: ${times.join(' · ')}` : 'Não há aula cadastrada para essa data.';
+  detail.append(title,stateLabel,timesLabel);
+  if(sessions.length && room.isCloud && !existingRequest && Number.isFinite(Number(room.classTimezoneOffsetMinutes))){
+    const futureSession = sessions.find(session=>classStartTimestamp(dateKey,session.startTime,room.classTimezoneOffsetMinutes) > Date.now());
+    if(futureSession){
+      const form = document.createElement('form');
+      form.className = 'absence-request-form';
+      form.innerHTML = `<h3>Justificar ausência</h3>
+        <p>Envie antes do início da aula (${futureSession.startTime}). Nome, e-mail e turma já estão vinculados à sua conta.</p>
+        <label for="absenceReason">Motivo da ausência</label>
+        <select id="absenceReason" required><option value="">Escolha um motivo</option><option value="medico">Consulta médica ou odontológica</option><option value="falecimento">Falecimento de parente</option><option value="religioso">Dia de guarda religiosa</option><option value="outro">Outro</option></select>
+        <label id="absenceOtherReasonLabel" for="absenceOtherReason" style="display:none;">Descreva o motivo</label>
+        <textarea id="absenceOtherReason" maxlength="300" rows="3" placeholder="Escreva brevemente" style="display:none;"></textarea>
+        <p class="absence-proof-note">Se tiver atestado ou outro comprovante, entregue diretamente à professora.</p>
+        <button class="btn btn-primary" type="submit">Enviar justificativa</button>`;
+      const select = form.querySelector('#absenceReason');
+      const other = form.querySelector('#absenceOtherReason');
+      const otherLabel = form.querySelector('#absenceOtherReasonLabel');
+      select.addEventListener('change',()=>{
+        const showOther = select.value === 'outro';
+        other.style.display = showOther ? 'block' : 'none';
+        otherLabel.style.display = showOther ? 'block' : 'none';
+        other.required = showOther;
+      });
+      form.addEventListener('submit',event=>submitStudentAbsenceRequest(event,room,student,dateKey,futureSession));
+      detail.appendChild(form);
+    }else if(attendanceDateKey(date) === attendanceDateKey()){
+      const cutoff = document.createElement('p');
+      cutoff.className = 'absence-cutoff-note';
+      cutoff.textContent = 'O horário da aula já passou. A justificativa precisa ser enviada antes do início.';
+      detail.appendChild(cutoff);
+    }
+  }else if(times.length && !Number.isFinite(Number(room.classTimezoneOffsetMinutes))){
+    const setup = document.createElement('p');
+    setup.className = 'absence-cutoff-note';
+    setup.textContent = 'A professora precisa salvar os horários da turma novamente para liberar justificativas.';
+    detail.appendChild(setup);
+  }
+}
+
+async function submitStudentAbsenceRequest(event,room,student,dateKey,session){
+  event.preventDefault();
+  const form = event.currentTarget;
+  const reason = form.querySelector('#absenceReason').value;
+  const otherReason = form.querySelector('#absenceOtherReason').value.trim();
+  if(!reason || (reason === 'outro' && !otherReason)){ showToast('Escolha o motivo e preencha a descrição.'); return; }
+  const [year,month,day] = dateKey.split('-').map(Number);
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  button.textContent = 'Enviando…';
+  try{
+    const api = await firebaseApi();
+    await api.submitAbsenceRequest(room.code,{
+      year,month,day,weekday:new Date(year,month-1,day).getDay(),startTime:session.startTime,
+      startHour:Number(session.startTime.slice(0,2)),startMinute:Number(session.startTime.slice(3,5)),
+      classStartsAt:classStartTimestamp(dateKey,session.startTime,room.classTimezoneOffsetMinutes),
+      reason,...(reason === 'outro' ? {otherReason} : {}),
+    });
+    showToast('Justificativa enviada para a professora.');
+  }catch(error){
+    showToast(firebaseErrorMessage(error));
+    button.disabled = false;
+    button.textContent = 'Enviar justificativa';
+  }
+}
+
+function changeAttendanceCalendarYear(direction){
+  attendanceCalendarYear += direction;
+  attendanceCalendarSelectedDate = '';
+  renderStudentAttendanceCalendar();
 }
 
 /* =====================================================================
@@ -2513,11 +2779,11 @@ function getTodayAttendance(student){
   return student.freqMarkedDate === attendanceDateKey() ? student.freqMarkedToday : null;
 }
 
-function recordAttendance(student, status){
+function recordAttendance(student, status, penaltyCoins = 0){
   const dateKey = attendanceDateKey();
   const previous = Array.isArray(student.attendanceHistory) ? student.attendanceHistory : [];
   student.attendanceHistory = [
-    { dateKey, status, markedAt:Date.now() },
+    { dateKey, status, markedAt:Date.now(), ...(status === 'falta' ? {penaltyCoins} : {}) },
     ...previous.filter(record=>record.dateKey !== dateKey),
   ].slice(0, 400);
   student.freqMarkedToday = status;
@@ -2528,10 +2794,18 @@ function renderAttendanceHistory(room, container){
   const byDate = new Map();
   room.students.forEach(student=>{
     (student.attendanceHistory || []).forEach(record=>{
-      if(!record?.dateKey || !['presente','falta'].includes(record.status)) return;
+      if(!record?.dateKey || !['presente','falta','justificada'].includes(record.status)) return;
       if(!byDate.has(record.dateKey)) byDate.set(record.dateKey, new Map());
       byDate.get(record.dateKey).set(student.uid || student.matricula, { student, status:record.status });
     });
+  });
+  (room.absenceRequests || []).filter(request=>request.status === 'aprovado').forEach(request=>{
+    const dateKey = `${request.year}-${String(request.month).padStart(2,'0')}-${String(request.day).padStart(2,'0')}`;
+    if(!byDate.has(dateKey)) byDate.set(dateKey,new Map());
+    const student = room.students.find(item=>(item.uid || item.matricula) === request.studentUid);
+    if(student && attendanceRecordForDate(student,dateKey)?.status !== 'presente'){
+      byDate.get(dateKey).set(request.studentUid,{student,status:'justificada'});
+    }
   });
 
   const section = document.createElement('section');
@@ -2549,12 +2823,13 @@ function renderAttendanceHistory(room, container){
     [...byDate.keys()].sort((a,b)=>b.localeCompare(a)).forEach(dateKey=>{
       const records = byDate.get(dateKey);
       const present = [...records.values()].filter(item=>item.status === 'presente').length;
-      const absent = records.size - present;
+      const justified = [...records.values()].filter(item=>item.status === 'justificada').length;
+      const absent = records.size - present - justified;
       const details = document.createElement('details');
       details.style.cssText = 'background:var(--gray-light); border-radius:13px; padding:12px 14px; margin-bottom:8px;';
       const summary = document.createElement('summary');
       summary.style.cssText = 'cursor:pointer; font-size:12.5px; font-weight:700;';
-      summary.textContent = `${formatAttendanceDate(dateKey)} · ${present} presente(s) · ${absent} falta(s) · ${room.students.length-records.size} sem registro`;
+      summary.textContent = `${formatAttendanceDate(dateKey)} · ${present} presente(s) · ${absent} falta(s) · ${justified} justificada(s) · ${room.students.length-records.size} sem registro`;
       details.appendChild(summary);
       const rows = document.createElement('div');
       rows.style.cssText = 'margin-top:10px;';
@@ -2562,7 +2837,7 @@ function renderAttendanceHistory(room, container){
         const record = records.get(student.uid || student.matricula);
         const row = document.createElement('p');
         row.style.cssText = 'font-size:12px; padding:5px 0; border-top:1px solid var(--gray);';
-        row.textContent = `${student.nome}: ${record ? (record.status === 'presente' ? 'Presente' : 'Falta') : 'Sem registro'}`;
+        row.textContent = `${student.nome}: ${record ? (record.status === 'presente' ? 'Presente' : record.status === 'justificada' ? 'Falta justificada' : 'Falta') : 'Sem registro'}`;
         rows.appendChild(row);
       });
       details.appendChild(rows);
@@ -2579,7 +2854,9 @@ function renderFrequencia(){
   list.innerHTML = '';
 
   const total = room.students.length;
-  const marcados = room.students.filter(getTodayAttendance).length;
+  const todayKey = attendanceDateKey();
+  const markedOrJustified = student=>getTodayAttendance(student) || approvedAbsenceForStudentDate(room,student.uid || student.matricula,todayKey);
+  const marcados = room.students.filter(markedOrJustified).length;
   const pct = total > 0 ? Math.round((marcados/total)*100) : 0;
   document.getElementById('freqProgressLabel').textContent = `${marcados} de ${total} aluno(s) marcado(s)`;
   document.getElementById('freqProgressBar').style.width = pct + '%';
@@ -2615,16 +2892,18 @@ function renderFrequencia(){
     const row = document.createElement('div');
     row.className = 'student-manage';
     const marked = getTodayAttendance(s);
-    const statusText = marked ? (marked==='presente' ? '✅ Presente hoje · registrado' : '❌ Falta hoje · registrado') : 'Ainda não marcado';
+    const justified = approvedAbsenceForStudentDate(room,s.uid || s.matricula,todayKey);
+    const statusText = justified ? '🟡 Falta justificada' : marked ? (marked==='presente' ? '✅ Presente hoje · registrado' : '❌ Falta hoje · registrado') : 'Ainda não marcado';
+    const buttons = justified ? '' : `<div style="display:flex; gap:8px; padding:0 12px 14px;">
+        <button style="flex:1; background:${marked==='presente'?'var(--green)':'rgba(63,182,95,.2)'}; color:${marked==='presente'?'#fff':'var(--green)'}; border:none; padding:9px; border-radius:10px; font-family:inherit; font-weight:700; font-size:12px; cursor:pointer;" onclick="markFrequencia('${s.matricula}','presente')">Presente +1</button>
+        <button style="flex:1; background:${marked==='falta'?'var(--red)':'rgba(230,80,80,.2)'}; color:${marked==='falta'?'#fff':'var(--red)'}; border:none; padding:9px; border-radius:10px; font-family:inherit; font-weight:700; font-size:12px; cursor:pointer;" onclick="markFrequencia('${s.matricula}','falta')">Falta −2</button>
+      </div>`;
     row.innerHTML = `
       <div class="sm-top" style="cursor:default; ${marked ? 'opacity:.75;' : ''}">
         <div class="rank-avatar">${s.nome[0].toUpperCase()}</div>
         <div class="sm-name"><p>${s.nome}</p><span>${statusText}</span></div>
       </div>
-      <div style="display:flex; gap:8px; padding:0 12px 14px;">
-        <button style="flex:1; background:${marked==='presente'?'var(--green)':'rgba(63,182,95,.2)'}; color:${marked==='presente'?'#fff':'var(--green)'}; border:none; padding:9px; border-radius:10px; font-family:inherit; font-weight:700; font-size:12px; cursor:pointer;" onclick="markFrequencia('${s.matricula}','presente')">Presente +1</button>
-        <button style="flex:1; background:${marked==='falta'?'var(--red)':'rgba(230,80,80,.2)'}; color:${marked==='falta'?'#fff':'var(--red)'}; border:none; padding:9px; border-radius:10px; font-family:inherit; font-weight:700; font-size:12px; cursor:pointer;" onclick="markFrequencia('${s.matricula}','falta')">Falta −2</button>
-      </div>`;
+      ${buttons}`;
     list.appendChild(row);
   });
   renderAttendanceHistory(room, list);
@@ -2635,7 +2914,7 @@ function markAllPresente(){
   if(!room || room.students.length === 0) return;
   let count = 0;
   room.students.forEach(s=>{
-    if(!getTodayAttendance(s)){
+    if(!getTodayAttendance(s) && !approvedAbsenceForStudentDate(room,s.uid || s.matricula,attendanceDateKey())){
       recordAttendance(s, 'presente');
       s.categorias.frequencia = (s.categorias.frequencia||0) + 1;
       s.coins += 1;
@@ -2651,9 +2930,10 @@ function markFrequencia(matricula, status){
   const room = rooms[state.teacherRoomCode];
   const s = room.students.find(x=>x.matricula===matricula);
   if(!s) return;
+  if(approvedAbsenceForStudentDate(room,s.uid || s.matricula,attendanceDateKey())){ showToast('Essa falta foi justificada e não recebe penalidade.'); return; }
   if(getTodayAttendance(s)){ showToast('Já marcado hoje — usa "Nova chamada" pra refazer'); return; }
   const value = status === 'presente' ? 1 : -2;
-  recordAttendance(s, status);
+  recordAttendance(s, status, status === 'falta' ? Math.min(2,Number(s.coins)||0) : 0);
   s.categorias.frequencia = (s.categorias.frequencia||0) + value;
   s.coins = Math.max(0, s.coins + value);
   logActivity(s, status === 'presente' ? 'Presença registrada' : 'Falta não justificada', value, '✅');
@@ -2748,10 +3028,12 @@ function renderTeacher(){
   document.getElementById('teacherPendingCount').textContent = queue.length;
   renderMissionOrderList('teacherMissionOrderResumo', room);
   const pendingStoreRequests = (room.storeRequests || []).filter(request=>request.status === 'pendente');
+  const pendingAbsenceRequests = (room.absenceRequests || []).filter(request=>request.status === 'pendente')
+    .sort((a,b)=>(b.createdAt?.toMillis?.() || b.createdAt || 0)-(a.createdAt?.toMillis?.() || a.createdAt || 0));
   const bonusRequests = room.students.filter(s=>s.storeBonusActive && s.storeBonusActive.status==='pendente');
   const unreadPurchaseAlerts = room.teacherAlerts.filter(a=>a.type==='compra' && isTeacherPurchaseUnread(room,a));
   const unreadInformationalCount = unreadPurchaseAlerts.length + getTotalUnreadForTeacher(room);
-  const notifCount = queue.length + authorized.length + pendingStoreRequests.length + unreadInformationalCount;
+  const notifCount = queue.length + authorized.length + pendingStoreRequests.length + pendingAbsenceRequests.length + unreadInformationalCount;
   const badge = document.getElementById('teacherNotifBadge');
   if(badge){ badge.style.display = notifCount > 0 ? 'flex' : 'none'; badge.textContent = notifCount > 9 ? '9+' : notifCount; }
 
@@ -2797,6 +3079,31 @@ function renderTeacher(){
       div.innerHTML = `<p>${request.studentName} pediu ${detail}</p>
         <button style="background:var(--blue);" onclick="approveStoreRequest('${request.id}')">Aprovar</button>
         <button style="background:var(--red); margin-left:6px;" onclick="rejectStoreRequest('${request.id}')">Recusar</button>`;
+      alerts.appendChild(div);
+    });
+  }
+
+  if(pendingAbsenceRequests.length){
+    pendingAbsenceRequests.forEach(request=>{
+      const div = document.createElement('div');
+      div.className = 'teacher-mission-alert';
+      div.style.borderColor = 'rgba(245,190,55,.35)';
+      div.style.background = 'rgba(245,190,55,.08)';
+      div.style.flexDirection = 'column';
+      div.style.alignItems = 'stretch';
+      const message = document.createElement('p');
+      message.textContent = `${request.studentName} · ${request.studentEmail || 'E-mail não disponível'} pediu para justificar a aula de ${formatAttendanceDate(`${request.year}-${String(request.month).padStart(2,'0')}-${String(request.day).padStart(2,'0')}`)} às ${request.startTime} · ${absenceReasonLabel(request)}${request.reason === 'outro' && request.otherReason ? `: ${request.otherReason}` : ''}`;
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex; gap:8px;';
+      const approve = document.createElement('button');
+      approve.textContent = 'Aprovar';
+      approve.onclick = ()=>decideAbsenceRequest(request.id,'aprovado');
+      const reject = document.createElement('button');
+      reject.textContent = 'Recusar';
+      reject.style.background = 'var(--red)';
+      reject.onclick = ()=>decideAbsenceRequest(request.id,'rejeitado');
+      actions.append(approve,reject);
+      div.append(message,actions);
       alerts.appendChild(div);
     });
   }

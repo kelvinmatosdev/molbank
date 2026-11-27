@@ -113,7 +113,7 @@
           <div class="quick-item" onclick="goTo('ranking')"><div class="ic">🏆</div><span>Ranking</span></div>
           <div class="quick-item" onclick="goTo('loja')"><div class="ic">🛍️</div><span>Loja</span></div>
           <div class="quick-item" onclick="goTo('missao')"><div class="ic">🎯</div><span>Missão</span><span class="badge" id="missionBadge" style="display:none;">!</span></div>
-          <div class="quick-item" onclick="goTo('perfil')"><div class="ic">👤</div><span>Perfil</span></div>
+          <div class="quick-item" onclick="goTo('attendanceCalendar')"><div class="ic">📅</div><span>Frequência</span></div>
         </div>
 
         <div class="section-title">Últimos lançamentos</div>
@@ -122,6 +122,19 @@
     </div>
     <button id="joinFab" onclick="openJoinModal()" style="position:absolute; right:16px; bottom:86px; width:42px; height:42px; border-radius:50%; background:var(--orange); color:#fff; border:none; font-size:20px; font-weight:700; box-shadow:0 6px 16px rgba(46,196,182,.4); cursor:pointer; z-index:15;">+</button>
     <div class="bottomnav" id="navStudent"></div>
+  </div>
+
+  <!-- STUDENT: CALENDÁRIO DE FREQUÊNCIA -->
+  <div class="screen" id="screen-attendance-calendar">
+    <div class="topbar"><div class="greeting"><p><a style="color:var(--gray); font-size:11px; cursor:pointer;" onclick="goTo('home')">‹ Início</a></p><h2>Frequência</h2></div></div>
+    <div class="content">
+      <div id="attendanceScheduleNotice" class="attendance-schedule-notice" style="display:none;"></div>
+      <div class="attendance-calendar-legend"><span><i class="legend-present"></i> Presença</span><span><i class="legend-absent"></i> Falta</span><span><i class="legend-justified"></i> Falta justificada</span><span><i class="legend-scheduled"></i> Aula prevista</span></div>
+      <div class="attendance-year-heading"><button type="button" onclick="changeAttendanceCalendarYear(-1)" aria-label="Ano anterior">‹</button><strong id="attendanceCalendarYearLabel"></strong><button type="button" onclick="changeAttendanceCalendarYear(1)" aria-label="Próximo ano">›</button></div>
+      <div id="attendanceYearGrid" class="attendance-year-grid"></div>
+      <div id="attendanceDateDetail" class="attendance-date-detail"><p>Toque em um dia destacado para ver os detalhes da aula.</p></div>
+    </div>
+    <div class="bottomnav" id="navAttendanceCalendar"></div>
   </div>
 
   <!-- MODAL: entrar em sala -->

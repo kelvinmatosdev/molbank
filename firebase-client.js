@@ -26,6 +26,7 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -125,6 +126,11 @@ async function deleteAccount(currentPassword) {
         where('memberUid', '==', user.uid),
       ));
       await Promise.all(ownRequests.docs.map((request) => deleteDoc(request.ref)));
+      const ownAbsenceRequests = await getDocs(query(
+        collection(db, 'rooms', roomCode, 'absenceRequests'),
+        where('studentUid', '==', user.uid),
+      ));
+      await Promise.all(ownAbsenceRequests.docs.map((request) => deleteDoc(request.ref)));
     }
   } else {
     throw new Error('PROFILE_NOT_FOUND');
@@ -404,15 +410,20 @@ async function saveRoomSchedule(code, sessions, exceptions) {
   if (!roomSnapshot.exists()) throw new Error('ROOM_NOT_FOUND');
   if (roomSnapshot.data().teacherUid !== user.uid) throw new Error('ROOM_NOT_OWNED');
 
-  const cleanSessions = (sessions || []).map((item) => ({
-    weekday: Number(item.weekday),
-    startTime: String(item.startTime || ''),
-  }));
-  const cleanExceptions = (exceptions || []).map((item) => ({
-    date: String(item.date || ''),
-    type: String(item.type || ''),
-    ...(item.type === 'aula-extra' ? { startTime: String(item.startTime || '') } : {}),
-  }));
+  const cleanSessions = (sessions || []).map((item) => {
+    const startTime = String(item.startTime || '');
+    const [startHour, startMinute] = startTime.split(':').map(Number);
+    return { weekday: Number(item.weekday), startTime, startHour, startMinute };
+  });
+  const cleanExceptions = (exceptions || []).map((item) => {
+    const [year, month, day] = String(item.date || '').split('-').map(Number);
+    const base = { date: String(item.date || ''), year, month, day, type: String(item.type || '') };
+    if (item.type !== 'aula-extra') return base;
+    const startTime = String(item.startTime || '');
+    const [startHour, startMinute] = startTime.split(':').map(Number);
+    const weekday = new Date(year, month - 1, day).getDay();
+    return { ...base, startTime, startHour, startMinute, weekday };
+  });
   const validTime = (value) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
   if (cleanSessions.some((item) => !Number.isInteger(item.weekday) || item.weekday < 0 || item.weekday > 6 || !validTime(item.startTime))) {
     throw new Error('INVALID_ROOM_SCHEDULE');
@@ -425,6 +436,123 @@ async function saveRoomSchedule(code, sessions, exceptions) {
   await updateDoc(roomRef, {
     classSchedule: cleanSessions,
     classScheduleExceptions: cleanExceptions,
+    classTimezoneOffsetMinutes: new Date().getTimezoneOffset(),
+    classNoLessonDates: cleanExceptions.filter((item) => item.type === 'sem-aula')
+      .map((item) => item.year * 10000 + item.month * 100 + item.day),
+    classExtraSessions: cleanExceptions.filter((item) => item.type === 'aula-extra')
+      .map((item) => ({ dateOrdinal: item.year * 10000 + item.month * 100 + item.day, weekday: item.weekday, startTime: item.startTime, startHour: item.startHour, startMinute: item.startMinute })),
+  });
+}
+
+function subscribeRoomSchedule(code, onChange, onError) {
+  return onSnapshot(doc(db, 'rooms', code), (snapshot) => {
+    if (!snapshot.exists()) return;
+    const data = snapshot.data();
+    onChange({
+      classSchedule: data.classSchedule || [],
+      classScheduleExceptions: data.classScheduleExceptions || [],
+      classTimezoneOffsetMinutes: data.classTimezoneOffsetMinutes,
+      classNoLessonDates: data.classNoLessonDates || [],
+      classExtraSessions: data.classExtraSessions || [],
+    });
+  }, onError);
+}
+
+async function submitAbsenceRequest(code, requestData) {
+  const user = requireUser();
+  if (Number(requestData.classStartsAt) <= Date.now()) throw new Error('ABSENCE_REQUEST_TOO_LATE');
+  const [profile, memberSnapshot, roomSnapshot] = await Promise.all([
+    getDoc(doc(db, 'users', user.uid)),
+    getDoc(doc(db, 'rooms', code, 'members', user.uid)),
+    getDoc(doc(db, 'rooms', code)),
+  ]);
+  if (!profile.exists() || profile.data().role !== 'aluno' || !memberSnapshot.exists() || !roomSnapshot.exists()) {
+    throw new Error('ABSENCE_REQUEST_NOT_ALLOWED');
+  }
+  const data = {
+    studentUid: user.uid,
+    studentName: memberSnapshot.data().nome || user.displayName || 'Aluno',
+    studentEmail: user.email || profile.data().email || '',
+    year: Number(requestData.year),
+    month: Number(requestData.month),
+    day: Number(requestData.day),
+    dateOrdinal: Number(requestData.year) * 10000 + Number(requestData.month) * 100 + Number(requestData.day),
+    weekday: Number(requestData.weekday),
+    startTime: String(requestData.startTime || ''),
+    startHour: Number(requestData.startHour),
+    startMinute: Number(requestData.startMinute),
+    classStartsAt: Timestamp.fromMillis(Number(requestData.classStartsAt)),
+    reason: String(requestData.reason || ''),
+    ...(requestData.reason === 'outro' ? { otherReason: String(requestData.otherReason || '').trim() } : {}),
+    status: 'pendente',
+    createdAt: serverTimestamp(),
+  };
+  const requestRef = await addDoc(collection(db, 'rooms', code, 'absenceRequests'), data);
+  return { id: requestRef.id, ...data, createdAt: Date.now() };
+}
+
+function subscribeAbsenceRequests(code, studentUid, onChange, onError) {
+  const requests = collection(db, 'rooms', code, 'absenceRequests');
+  const target = studentUid ? query(requests, where('studentUid', '==', studentUid)) : requests;
+  return onSnapshot(target, (snapshot) => {
+    onChange(snapshot.docs.map((item) => ({ ...item.data(), id: item.id })));
+  }, onError);
+}
+
+async function resolveAbsenceRequest(code, requestId, status) {
+  requireUser();
+  if (!['aprovado', 'rejeitado'].includes(status)) throw new Error('INVALID_ABSENCE_REQUEST_STATUS');
+  const requestRef = doc(db, 'rooms', code, 'absenceRequests', requestId);
+  await runTransaction(db, async (transaction) => {
+    const requestSnapshot = await transaction.get(requestRef);
+    if (!requestSnapshot.exists() || requestSnapshot.data().status !== 'pendente') {
+      throw new Error('REQUEST_ALREADY_RESOLVED');
+    }
+    const request = requestSnapshot.data();
+    const dateKey = `${request.year}-${String(request.month).padStart(2,'0')}-${String(request.day).padStart(2,'0')}`;
+    let memberSnapshot = null;
+    let memberRef = null;
+    let member = null;
+    let missedRecord = null;
+    if (status === 'aprovado') {
+      memberRef = doc(db, 'rooms', code, 'members', request.studentUid);
+      memberSnapshot = await transaction.get(memberRef);
+      if (!memberSnapshot.exists()) throw new Error('MEMBER_NOT_FOUND');
+      member = memberSnapshot.data();
+      missedRecord = (member.attendanceHistory || []).find(record=>record.dateKey === dateKey && record.status === 'falta');
+    }
+    if (missedRecord) {
+      const refund = Math.max(0,Math.min(2,Number(missedRecord.penaltyCoins)||0));
+      const history = (member.attendanceHistory || []).map(record=>record === missedRecord
+        ? {...record,status:'justificada'}
+        : record);
+      const activity = [{
+        label:'Falta justificada',
+        amount:refund,
+        pos:true,
+        icon:'↩️',
+        ts:Date.now(),
+      },...(member.activity || [])].slice(0,25);
+      const categories = {...(member.categorias || {})};
+      categories.frequencia = (Number(categories.frequencia)||0) + 2;
+      transaction.update(memberRef,{
+        coins:(Number(member.coins)||0) + refund,
+        nota:Number(member.nota)||0,
+        notaHistory:Array.isArray(member.notaHistory) ? member.notaHistory : [],
+        categorias:categories,
+        activity,
+        mission:member.mission || null,
+        missionEligibleNoteIds:Array.isArray(member.missionEligibleNoteIds) ? member.missionEligibleNoteIds : [],
+        attendanceHistory:history.slice(0,400),
+        freqMarkedToday:member.freqMarkedDate === dateKey ? null : (member.freqMarkedToday || null),
+        freqMarkedDate:member.freqMarkedDate === dateKey ? null : (member.freqMarkedDate || null),
+        updatedAt:serverTimestamp(),
+      });
+    }
+    transaction.update(requestRef, {
+      status,
+      decidedAt: serverTimestamp(),
+    });
   });
 }
 
@@ -467,6 +595,8 @@ async function deleteRoom(code) {
   await Promise.all(members.docs.map((member) => deleteDoc(member.ref)));
   const storeRequests = await getDocs(collection(db, 'rooms', code, 'storeRequests'));
   await Promise.all(storeRequests.docs.map((request) => deleteDoc(request.ref)));
+  const absenceRequests = await getDocs(collection(db, 'rooms', code, 'absenceRequests'));
+  await Promise.all(absenceRequests.docs.map((request) => deleteDoc(request.ref)));
   const announcements = await getDocs(collection(db, 'rooms', code, 'announcements'));
   await Promise.all(announcements.docs.map(async (announcement) => {
     const comments = await getDocs(collection(db, 'rooms', code, 'announcements', announcement.id, 'comments'));
@@ -517,6 +647,10 @@ window.molbankFirebase = {
   listStudentRooms,
   createRoom,
   saveRoomSchedule,
+  subscribeRoomSchedule,
+  submitAbsenceRequest,
+  subscribeAbsenceRequests,
+  resolveAbsenceRequest,
   joinRoom,
   deleteRoom,
 };
