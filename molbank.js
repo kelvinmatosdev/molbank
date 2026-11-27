@@ -55,7 +55,7 @@ const STORE_ITEMS = [
   {group:'Aumento de nota', name:'+1,0 ponto', desc:'Peça ao professor para aplicar o aumento em uma nota.', cost:25, icon:'📈', bonusValue:1.0},
   {group:'Aumento de nota', name:'+1,5 ponto', desc:'Peça ao professor para aplicar o aumento em uma nota.', cost:35, icon:'📈', bonusValue:1.5},
   {group:'Aumento de nota', name:'+2,0 pontos', desc:'Peça ao professor para aplicar o aumento em uma nota.', cost:50, icon:'📈', bonusValue:2.0},
-  {group:'Surpresa', name:'Brinde surpresa', desc:'Recompensa misteriosa da professor(a).', cost:20, icon:'🎁'},
+  {group:'Surpresa', name:'Brinde surpresa', desc:'Recompensa surpresa para a turma.', cost:20, icon:'🎁'},
 ];
 
 /* =====================================================================
@@ -557,7 +557,7 @@ function renderAvisoDetail(avisoId){
         row.style.cssText = 'padding:10px 0; border-bottom:1px solid var(--gray-light);';
         const isProf = c.autorRole === 'professor';
         row.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-          <p style="font-size:12.5px;"><b style="color:${isProf?'var(--orange)':'var(--text-primary)'};">${escapeAvisoText(c.autorNome)}${isProf?' (professor(a))':''}</b><br>${escapeAvisoText(c.texto)}</p>
+          <p style="font-size:12.5px;"><b style="color:${isProf?'var(--orange)':'var(--text-primary)'};">${escapeAvisoText(c.autorNome)}${isProf?' (docente)':''}</b><br>${escapeAvisoText(c.texto)}</p>
           ${isTeacher ? `<a onclick="confirmDeleteComment(${aviso.id}, ${c.id})" style="font-size:10.5px; color:var(--red); text-decoration:underline; cursor:pointer; white-space:nowrap;">excluir</a>` : ''}
         </div>
         <span style="font-size:10px; color:var(--gray);">${timeAgo(c.ts)}</span>`;
@@ -1733,7 +1733,7 @@ function renderStudentAttendanceCalendar(){
   const hasSchedule = (Array.isArray(room.classSchedule) && room.classSchedule.length > 0)
     || (room.classScheduleExceptions || []).some(item=>item.type === 'aula-extra');
   notice.style.display = hasSchedule ? 'none' : 'block';
-  notice.textContent = hasSchedule ? '' : 'O professor ainda não cadastrou os horários desta turma. O calendário mostra os registros que já existem; pedidos de justificativa ficam indisponíveis até essa configuração.';
+  notice.textContent = hasSchedule ? '' : 'Ainda não há horários cadastrados para esta turma. O calendário mostra os registros que já existem; pedidos de justificativa ficam indisponíveis até essa configuração.';
   document.getElementById('attendanceCalendarYearLabel').textContent = String(attendanceCalendarYear);
   const records = new Map((me.attendanceHistory || []).filter(item=>item?.dateKey).map(item=>[item.dateKey,item]));
   const monthNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
@@ -1783,7 +1783,7 @@ function renderAttendanceDateDetail(room, student, dateKey){
   const existingRequest = absenceRequestsForStudent(room,student.uid).find(request=>request.dateOrdinal === Number(dateKey.replace(/-/g,'')));
   const justified = Boolean(approvedAbsenceForStudentDate(room,student.uid,dateKey));
   const dateTitle = formatAttendanceDate(dateKey);
-  const status = record?.status === 'presente' ? 'Presença registrada' : justified || record?.status === 'justificada' ? 'Falta justificada pela professora' : existingRequest?.status === 'pendente' ? 'Justificativa aguardando análise da professora' : existingRequest?.status === 'rejeitado' ? 'Justificativa recusada' : record?.status === 'falta' ? 'Falta registrada' : times.length ? 'Aula prevista, sem chamada registrada' : 'Registro de frequência';
+  const status = record?.status === 'presente' ? 'Presença registrada' : justified || record?.status === 'justificada' ? 'Falta justificada' : existingRequest?.status === 'pendente' ? 'Justificativa aguardando análise' : existingRequest?.status === 'rejeitado' ? 'Justificativa recusada' : record?.status === 'falta' ? 'Falta registrada' : times.length ? 'Aula prevista, sem chamada registrada' : 'Registro de frequência';
   detail.innerHTML = '';
   const title = document.createElement('strong');
   title.textContent = dateTitle;
@@ -1804,7 +1804,7 @@ function renderAttendanceDateDetail(room, student, dateKey){
         <select id="absenceReason" required><option value="">Escolha um motivo</option><option value="medico">Consulta médica ou odontológica</option><option value="falecimento">Falecimento de parente</option><option value="religioso">Dia de guarda religiosa</option><option value="outro">Outro</option></select>
         <label id="absenceOtherReasonLabel" for="absenceOtherReason" style="display:none;">Descreva o motivo</label>
         <textarea id="absenceOtherReason" maxlength="300" rows="3" placeholder="Escreva brevemente" style="display:none;"></textarea>
-        <p class="absence-proof-note">Se tiver atestado ou outro comprovante, entregue diretamente à professora.</p>
+        <p class="absence-proof-note">Se tiver atestado ou outro comprovante, entregue diretamente à pessoa responsável pela turma.</p>
         <button class="btn btn-primary" type="submit">Enviar justificativa</button>`;
       const select = form.querySelector('#absenceReason');
       const other = form.querySelector('#absenceOtherReason');
@@ -1826,7 +1826,7 @@ function renderAttendanceDateDetail(room, student, dateKey){
   }else if(times.length && !Number.isFinite(Number(room.classTimezoneOffsetMinutes))){
     const setup = document.createElement('p');
     setup.className = 'absence-cutoff-note';
-    setup.textContent = 'A professora precisa salvar os horários da turma novamente para liberar justificativas.';
+    setup.textContent = 'Os horários da turma precisam ser salvos novamente para liberar justificativas.';
     detail.appendChild(setup);
   }
 }
@@ -1849,7 +1849,7 @@ async function submitStudentAbsenceRequest(event,room,student,dateKey,session){
       classStartsAt:classStartTimestamp(dateKey,session.startTime,room.classTimezoneOffsetMinutes),
       reason,...(reason === 'outro' ? {otherReason} : {}),
     });
-    showToast('Justificativa enviada para a professora.');
+    showToast('Justificativa enviada para análise.');
   }catch(error){
     showToast(firebaseErrorMessage(error));
     button.disabled = false;
@@ -2107,7 +2107,7 @@ async function confirmNotaPicker(itemIdx, entryId){
 /* =====================================================================
    MISSÃO
    ===================================================================== */
-const MAX_PER_DAY = 3; // máx. de alunos apresentando no mesmo dia, combinado com a professora
+const MAX_PER_DAY = 3; // máx. de alunos apresentando no mesmo dia, combinado com a turma
 
 const MISSION_TYPES = {
   questoes: { title:'Questões', desc:'Traz 5 questões no nível da prova. O professor escolhe algumas pra você resolver e explicar pra turma.' },
@@ -3091,8 +3091,25 @@ function renderTeacher(){
       div.style.background = 'rgba(245,190,55,.08)';
       div.style.flexDirection = 'column';
       div.style.alignItems = 'stretch';
-      const message = document.createElement('p');
-      message.textContent = `${request.studentName} · ${request.studentEmail || 'E-mail não disponível'} pediu para justificar a aula de ${formatAttendanceDate(`${request.year}-${String(request.month).padStart(2,'0')}-${String(request.day).padStart(2,'0')}`)} às ${request.startTime} · ${absenceReasonLabel(request)}${request.reason === 'outro' && request.otherReason ? `: ${request.otherReason}` : ''}`;
+      const message = document.createElement('div');
+      message.className = 'absence-notification-details';
+      const heading = document.createElement('strong');
+      heading.textContent = 'Justificativa de falta';
+      message.appendChild(heading);
+      const date = `${String(request.day).padStart(2,'0')}/${String(request.month).padStart(2,'0')}/${request.year}`;
+      const details = [
+        ['Nome', request.studentName || 'Não informado'],
+        ['E-mail', request.studentEmail || 'Não disponível'],
+        ['Data da aula', `${date} às ${request.startTime}`],
+        ['Motivo', `${absenceReasonLabel(request)}${request.reason === 'outro' && request.otherReason ? `: ${request.otherReason}` : ''}`],
+      ];
+      details.forEach(([label,value])=>{
+        const line = document.createElement('p');
+        const labelElement = document.createElement('b');
+        labelElement.textContent = `${label}: `;
+        line.append(labelElement, document.createTextNode(value));
+        message.appendChild(line);
+      });
       const actions = document.createElement('div');
       actions.style.cssText = 'display:flex; gap:8px;';
       const approve = document.createElement('button');

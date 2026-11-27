@@ -236,6 +236,9 @@
 
   .teacher-mission-alert{ background:rgba(59,125,240,.08); border:1px solid rgba(59,125,240,.3); border-radius:14px; padding:12px; margin-bottom:10px; display:flex; align-items:center; gap:10px; }
   .teacher-mission-alert p{flex:1; font-size:12px; font-weight:600;}
+  .absence-notification-details{width:100%;overflow-wrap:anywhere;font-size:12px;line-height:1.45;}
+  .absence-notification-details strong{display:block;margin-bottom:7px;font-size:13px;}
+  .absence-notification-details p{margin:3px 0;flex:none;font-weight:400;}
   .teacher-mission-alert button{ background:var(--blue); color:#fff; border:none; padding:7px 12px; border-radius:10px; font-family:inherit; font-weight:700; font-size:11px; cursor:pointer; }
 
   /* ---------- Bottom nav ---------- */
