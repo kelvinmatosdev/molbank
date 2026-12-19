@@ -413,7 +413,7 @@ async function loadRoomBundle(code) {
   const room = await getRoom(code);
   if (!room) return null;
   const [members, avisos] = await Promise.all([getRoomMembers(code), getRoomAnnouncements(code)]);
-  if (Number(room.leaderboardVersion) < 3 && members.length > 0) {
+  if (Number(room.leaderboardVersion) < 4 && members.length > 0) {
     await Promise.all(members.map((member) => {
       const uid = String(member.uid || member.matricula || '');
       if (!uid) return Promise.resolve();
@@ -423,7 +423,7 @@ async function loadRoomBundle(code) {
         coins: Math.max(0, Number(member.coins) || 0),
       }, { merge: true });
     }));
-    await updateDoc(doc(db, 'rooms', code), { leaderboardVersion: 3 });
+    await updateDoc(doc(db, 'rooms', code), { leaderboardVersion: 4 });
   }
   return {
     ...room,
