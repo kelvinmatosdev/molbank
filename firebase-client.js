@@ -413,7 +413,7 @@ async function loadRoomBundle(code) {
   const room = await getRoom(code);
   if (!room) return null;
   const [members, avisos] = await Promise.all([getRoomMembers(code), getRoomAnnouncements(code)]);
-  if (Number(room.leaderboardVersion) < 5 && members.length > 0) {
+  if ((Number(room.leaderboardVersion) || 0) < 5 && members.length > 0) {
     await Promise.all(members.map((member) => {
       const uid = String(member.uid || member.matricula || '');
       if (!uid) return Promise.resolve();
