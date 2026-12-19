@@ -109,10 +109,9 @@ service cloud.firestore {
 
       match /members/{memberId} {
         allow get: if signedIn()
-          && (memberId == request.auth.uid || ownsRoom(roomCode) || belongsToRoom(roomCode));
+          && (memberId == request.auth.uid || ownsRoom(roomCode));
 
-        allow list: if signedIn()
-          && (ownsRoom(roomCode) || belongsToRoom(roomCode));
+        allow list: if ownsRoom(roomCode);
 
         allow create: if signedIn()
           && memberId == request.auth.uid
@@ -126,11 +125,14 @@ service cloud.firestore {
 
         allow update: if (ownsRoom(roomCode)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'coins', 'nota', 'notaHistory', 'categorias', 'activity',
+            'nome', 'coins', 'nota', 'notaHistory', 'categorias', 'activity',
             'freqMarkedToday', 'freqMarkedDate', 'attendanceHistory', 'mission', 'missionEligibleNoteIds', 'updatedAt'
           ])
           && request.resource.data.coins is number
           && request.resource.data.coins >= 0
+          && request.resource.data.nome is string
+          && request.resource.data.nome.size() >= 2
+          && request.resource.data.nome.size() <= 80
           && request.resource.data.nota is number
           && request.resource.data.nota >= 0
           && request.resource.data.nota <= 10
@@ -240,6 +242,26 @@ service cloud.firestore {
             && request.resource.data.nome.size() >= 2
             && request.resource.data.nome.size() <= 80);
         allow delete: if memberId == request.auth.uid || ownsRoom(roomCode);
+      }
+
+      match /leaderboard/{studentId} {
+        function validLeaderboardRow() {
+          let member = getAfter(/databases/$(database)/documents/rooms/$(roomCode)/members/$(studentId)).data;
+          return request.resource.data.keys().hasOnly(['uid', 'nome', 'coins'])
+            && request.resource.data.uid == studentId
+            && request.resource.data.nome == member.nome
+            && request.resource.data.coins == member.coins
+            && request.resource.data.nome is string
+            && request.resource.data.coins is number
+            && request.resource.data.coins >= 0;
+        }
+
+        allow get, list: if signedIn() && (ownsRoom(roomCode) || belongsToRoom(roomCode));
+        allow create, update: if signedIn()
+          && (ownsRoom(roomCode) || studentId == request.auth.uid)
+          && existsAfter(/databases/$(database)/documents/rooms/$(roomCode)/members/$(studentId))
+          && validLeaderboardRow();
+        allow delete: if ownsRoom(roomCode) || (signedIn() && studentId == request.auth.uid);
       }
 
       match /storeRequests/{requestId} {

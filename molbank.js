@@ -143,6 +143,7 @@ function persistTeacherProgress(student, roomCode = state.teacherRoomCode){
     || room.teacherUid !== state.uid || !student.uid) return;
 
   const progress = {
+    nome: String(student.nome || ''),
     coins: Math.max(0, Number(student.coins) || 0),
     nota: Math.min(10, Math.max(0, Number(student.nota) || 0)),
     notaHistory: Array.isArray(student.notaHistory) ? student.notaHistory : [],
@@ -1263,11 +1264,12 @@ async function decideAbsenceRequest(requestId,status){
 
 function watchCloudRoomProgress(code){
   if(cloudProgressSubscriptions.has(code) || !rooms[code]?.isCloud || !window.molbankFirebase) return;
+  const room = rooms[code];
   const api = window.molbankFirebase;
   watchCloudAnnouncements(code);
   watchCloudAbsenceRequests(code);
   watchCloudRoomSchedule(code);
-  const unsubscribe = api.subscribeRoomMembers(code, memberRows=>{
+  const onMemberRows = memberRows=>{
     const room = rooms[code];
     if(!room?.isCloud) return;
     const currentByUid = new Map(room.students.map(student=>[student.uid || student.matricula, student]));
@@ -1285,13 +1287,38 @@ function watchCloudRoomProgress(code){
       return student;
     });
     refreshProgressView(code);
-  }, error=>{
+  };
+  const onSyncError = error=>{
     cloudProgressSubscriptions.delete(code);
     if(Date.now() - progressSyncErrorShownAt > 5000){
       progressSyncErrorShownAt = Date.now();
       showToast('A atualização em tempo real foi interrompida. Confira as regras do Firestore.');
     }
-  });
+  };
+  let unsubscribe;
+  if(state.role === 'professor'){
+    unsubscribe = api.subscribeRoomMembers(code, onMemberRows, onSyncError);
+  } else {
+    let ownMember = room.students.find(student=>student.uid === state.uid) || null;
+    let rankingRows = room.students.map(({ uid, nome, coins, isMe })=>({ uid, nome, coins, isMe }));
+    const syncStudentView = ()=>{
+      const studentRoom = rooms[code];
+      if(!studentRoom?.isCloud) return;
+      studentRoom.students = rankingRows.map(row=>row.uid === state.uid && ownMember
+        ? { ...row, ...ownMember, uid: state.uid, isMe: true }
+        : { ...row, isMe: row.uid === state.uid });
+      refreshProgressView(code);
+    };
+    const stopOwn = api.subscribeRoomMember(code, state.uid, member=>{
+      ownMember = member;
+      syncStudentView();
+    }, onSyncError);
+    const stopRanking = api.subscribeRoomLeaderboard(code, rows=>{
+      rankingRows = rows;
+      syncStudentView();
+    }, onSyncError);
+    unsubscribe = ()=>{ stopOwn(); stopRanking(); };
+  }
   cloudProgressSubscriptions.set(code, unsubscribe);
   watchCloudStoreBonusRequests(code);
 }
@@ -1929,7 +1956,8 @@ function renderRanking(){
   sorted.forEach((s,i)=>{
     const row = document.createElement('div');
     row.className = 'rank-row' + (s.isMe ? ' me' : '');
-    row.innerHTML = `<div class="rank-pos">${i+1}º</div><div class="rank-avatar">${s.nome[0].toUpperCase()}</div><div class="rank-name">${s.isMe ? s.nome + ' (você)' : s.nome}</div><div class="rank-coins">${s.coins}</div>`;
+    const safeName = escapeAvisoText(s.nome || 'Aluno');
+    row.innerHTML = `<div class="rank-pos">${i+1}º</div><div class="rank-avatar">${escapeAvisoText((s.nome || 'A')[0].toUpperCase())}</div><div class="rank-name">${s.isMe ? safeName + ' (você)' : safeName}</div><div class="rank-coins">${Math.max(0, Number(s.coins) || 0)}</div>`;
     list.appendChild(row);
   });
 }

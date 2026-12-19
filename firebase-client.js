@@ -21,8 +21,10 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  limit,
   onSnapshot,
   query,
+  orderBy,
   runTransaction,
   serverTimestamp,
   setDoc,
@@ -120,6 +122,7 @@ async function deleteAccount(currentPassword) {
         }
         await deleteDoc(memberRef);
       }
+      await deleteDoc(doc(db, 'rooms', roomCode, 'leaderboard', user.uid)).catch(() => {});
 
       const ownRequests = await getDocs(query(
         collection(db, 'rooms', roomCode, 'storeRequests'),
@@ -173,7 +176,10 @@ async function updateAccountName(name, role, roomCodes = []) {
   for (const code of uniqueCodes) {
     if (role === 'aluno') {
       const memberRef = doc(db, 'rooms', code, 'members', user.uid);
-      if ((await getDoc(memberRef)).exists()) batch.update(memberRef, { nome: cleanName });
+      if ((await getDoc(memberRef)).exists()) {
+        batch.update(memberRef, { nome: cleanName });
+        batch.set(doc(db, 'rooms', code, 'leaderboard', user.uid), { uid: user.uid, nome: cleanName }, { merge: true });
+      }
     } else {
       const roomRef = doc(db, 'rooms', code);
       const room = await getDoc(roomRef);
@@ -206,6 +212,24 @@ async function getRoomMembers(code) {
   return snapshot.docs.map((member) => member.data());
 }
 
+async function getRoomLeaderboard(code) {
+  const snapshot = await getDocs(query(collection(db, 'rooms', code, 'leaderboard'), orderBy('coins', 'desc'), limit(100)));
+  return snapshot.docs.map((item) => ({ ...item.data(), uid: item.id, isMe: item.id === auth.currentUser?.uid }));
+}
+
+function subscribeRoomMember(code, memberId, onChange, onError) {
+  return onSnapshot(doc(db, 'rooms', code, 'members', memberId), (snapshot) => {
+    onChange(snapshot.exists() ? { ...snapshot.data(), uid: snapshot.id } : null);
+  }, onError);
+}
+
+function subscribeRoomLeaderboard(code, onChange, onError) {
+  const leaderboardQuery = query(collection(db, 'rooms', code, 'leaderboard'), orderBy('coins', 'desc'), limit(100));
+  return onSnapshot(leaderboardQuery, (snapshot) => {
+    onChange(snapshot.docs.map((item) => ({ ...item.data(), uid: item.id, isMe: item.id === auth.currentUser?.uid })));
+  }, onError);
+}
+
 function subscribeRoomMembers(code, onChange, onError) {
   return onSnapshot(collection(db, 'rooms', code, 'members'), (snapshot) => {
     onChange(snapshot.docs.map((member) => ({ ...member.data(), uid: member.id })));
@@ -214,10 +238,17 @@ function subscribeRoomMembers(code, onChange, onError) {
 
 async function updateMemberProgress(code, memberId, progress) {
   requireUser();
-  await updateDoc(doc(db, 'rooms', code, 'members', memberId), {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'rooms', code, 'members', memberId), {
     ...progress,
     updatedAt: serverTimestamp(),
   });
+  batch.set(doc(db, 'rooms', code, 'leaderboard', memberId), {
+    uid: memberId,
+    nome: String(progress.nome || ''),
+    coins: Math.max(0, Number(progress.coins) || 0),
+  }, { merge: true });
+  await batch.commit();
 }
 
 async function updateMemberAvisosSeen(code, memberId, avisosSeen) {
@@ -321,6 +352,11 @@ async function createStoreRequest(code, memberId, request, activity) {
       activity: [activity, ...(memberSnapshot.data().activity || [])].slice(0, 25),
       lastStoreRequestId: requestRef.id,
     });
+    transaction.set(doc(db, 'rooms', code, 'leaderboard', memberId), {
+      uid: memberId,
+      nome: memberSnapshot.data().nome || '',
+      coins: newBalance,
+    }, { merge: true });
     transaction.set(requestRef, {
       ...request,
       memberUid: user.uid,
@@ -341,14 +377,16 @@ async function resolveStoreBonusRequest(code, requestId, memberId, progress, sta
     if (!requestSnapshot.exists() || requestSnapshot.data().status !== 'pendente') {
       throw new Error('REQUEST_ALREADY_RESOLVED');
     }
+    const memberSnapshot = await transaction.get(memberRef);
+    if (!memberSnapshot.exists()) throw new Error('MEMBER_NOT_FOUND');
+    const member = memberSnapshot.data();
+    let leaderboardCoins = Number(member.coins) || 0;
     if (status === 'aplicado' && progress) transaction.update(memberRef, { ...progress, updatedAt: serverTimestamp() });
     if (status === 'rejeitado') {
-      const memberSnapshot = await transaction.get(memberRef);
-      if (!memberSnapshot.exists()) throw new Error('MEMBER_NOT_FOUND');
-      const member = memberSnapshot.data();
       const cost = Number(requestSnapshot.data().cost) || 0;
+      leaderboardCoins += cost;
       transaction.update(memberRef, {
-        coins: (Number(member.coins) || 0) + cost,
+        coins: leaderboardCoins,
         nota: Number(member.nota) || 0,
         notaHistory: Array.isArray(member.notaHistory) ? member.notaHistory : [],
         categorias: member.categorias || {},
@@ -360,6 +398,12 @@ async function resolveStoreBonusRequest(code, requestId, memberId, progress, sta
         updatedAt: serverTimestamp(),
       });
     }
+    if (status === 'aplicado' && progress && Number.isFinite(Number(progress.coins))) leaderboardCoins = Number(progress.coins);
+    transaction.set(doc(db, 'rooms', code, 'leaderboard', memberId), {
+      uid: memberId,
+      nome: String(progress?.nome || member.nome || ''),
+      coins: leaderboardCoins,
+    }, { merge: true });
     transaction.update(requestRef, { status, decidedAt: Date.now() });
   });
 }
@@ -368,12 +412,48 @@ async function loadRoomBundle(code) {
   const room = await getRoom(code);
   if (!room) return null;
   const [members, avisos] = await Promise.all([getRoomMembers(code), getRoomAnnouncements(code)]);
+  if (Number(room.leaderboardVersion) < 1) {
+    const existingRows = await getDocs(collection(db, 'rooms', code, 'leaderboard'));
+    const existingIds = new Set(existingRows.docs.map((item) => item.id));
+    const batch = writeBatch(db);
+    members.forEach((member) => {
+      const uid = String(member.uid || member.matricula || '');
+      if (!uid || existingIds.has(uid)) return;
+      batch.set(doc(db, 'rooms', code, 'leaderboard', uid), {
+        uid,
+        nome: String(member.nome || 'Aluno'),
+        coins: Math.max(0, Number(member.coins) || 0),
+      });
+    });
+    batch.update(doc(db, 'rooms', code), { leaderboardVersion: 1 });
+    await batch.commit();
+  }
   return {
     ...room,
     students: members,
     avisos,
     isCloud: true,
   };
+}
+
+async function loadStudentRoomBundle(code) {
+  const user = requireUser();
+  const room = await getRoom(code);
+  if (!room) return null;
+  const [memberSnapshot, avisos, leaderboard] = await Promise.all([
+    getDoc(doc(db, 'rooms', code, 'members', user.uid)),
+    getRoomAnnouncements(code),
+    getRoomLeaderboard(code),
+  ]);
+  const ownMember = memberSnapshot.exists() ? { ...memberSnapshot.data(), uid: user.uid, isMe: true } : null;
+  const students = leaderboard.map((row) => row.uid === user.uid && ownMember ? { ...row, ...ownMember } : row);
+  if (ownMember && !students.some((row) => row.uid === user.uid)) {
+    students.push({ uid: user.uid, nome: ownMember.nome, coins: ownMember.coins, ...ownMember });
+    await setDoc(doc(db, 'rooms', code, 'leaderboard', user.uid), {
+      uid: user.uid, nome: String(ownMember.nome || ''), coins: Number(ownMember.coins) || 0,
+    }, { merge: true });
+  }
+  return { ...room, students, avisos, isCloud: true };
 }
 
 async function listTeacherRooms() {
@@ -385,7 +465,7 @@ async function listTeacherRooms() {
 
 async function listStudentRooms(roomCodes = []) {
   const uniqueCodes = [...new Set(roomCodes)].filter(Boolean);
-  const results = await Promise.all(uniqueCodes.map((code) => loadRoomBundle(code)));
+  const results = await Promise.all(uniqueCodes.map((code) => loadStudentRoomBundle(code)));
   return results.filter(Boolean);
 }
 
@@ -548,6 +628,11 @@ async function resolveAbsenceRequest(code, requestId, status) {
         freqMarkedDate:member.freqMarkedDate === dateKey ? null : (member.freqMarkedDate || null),
         updatedAt:serverTimestamp(),
       });
+      transaction.set(doc(db, 'rooms', code, 'leaderboard', request.studentUid), {
+        uid: request.studentUid,
+        nome: member.nome || '',
+        coins: (Number(member.coins) || 0) + refund,
+      }, { merge: true });
     }
     transaction.update(requestRef, {
       status,
@@ -582,7 +667,7 @@ async function joinRoom(code, name) {
     });
   }
   await setDoc(doc(db, 'users', user.uid), { roomCodes: arrayUnion(code) }, { merge: true });
-  return loadRoomBundle(code);
+  return loadStudentRoomBundle(code);
 }
 
 async function deleteRoom(code) {
@@ -593,6 +678,8 @@ async function deleteRoom(code) {
   if (room.data().teacherUid !== user.uid) throw new Error('ROOM_NOT_OWNED');
   const members = await getDocs(collection(db, 'rooms', code, 'members'));
   await Promise.all(members.docs.map((member) => deleteDoc(member.ref)));
+  const leaderboard = await getDocs(collection(db, 'rooms', code, 'leaderboard'));
+  await Promise.all(leaderboard.docs.map((item) => deleteDoc(item.ref)));
   const storeRequests = await getDocs(collection(db, 'rooms', code, 'storeRequests'));
   await Promise.all(storeRequests.docs.map((request) => deleteDoc(request.ref)));
   const absenceRequests = await getDocs(collection(db, 'rooms', code, 'absenceRequests'));
@@ -626,6 +713,8 @@ window.molbankFirebase = {
   getRoom,
   getRoomMembers,
   subscribeRoomMembers,
+  subscribeRoomMember,
+  subscribeRoomLeaderboard,
   updateMemberProgress,
   updateMemberAvisosSeen,
   updateRoomTeacherAlertsSeen,
