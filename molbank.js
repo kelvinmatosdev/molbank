@@ -2619,7 +2619,18 @@ function renderTeacherRooms(){
       </button>`;
     card.querySelector('.rinfo').style.cursor = 'pointer';
     card.querySelector('.ric').style.cursor = 'pointer';
-    const openRoom = ()=>{ state.teacherRoomCode = code; renderTeacher(); switchScreen('screen-teacher'); buildNav('navTeacher','teacher'); };
+    const openRoom = async()=>{
+      state.teacherRoomCode = code;
+      try{
+        const api = await firebaseApi();
+        await api.loadRoomBundle(code);
+      }catch(error){
+        showToast(firebaseErrorMessage(error));
+      }
+      renderTeacher();
+      switchScreen('screen-teacher');
+      buildNav('navTeacher','teacher');
+    };
     card.querySelector('.rinfo').onclick = openRoom;
     card.querySelector('.ric').onclick = openRoom;
     list.appendChild(card);
