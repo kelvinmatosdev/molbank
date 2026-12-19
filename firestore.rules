@@ -237,6 +237,11 @@ service cloud.firestore {
           || (signedIn()
             && memberId == request.auth.uid
             && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'aluno'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activitySeenAt'])
+            && request.resource.data.activitySeenAt is number)
+          || (signedIn()
+            && memberId == request.auth.uid
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'aluno'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome'])
             && request.resource.data.nome is string
             && request.resource.data.nome.size() >= 2

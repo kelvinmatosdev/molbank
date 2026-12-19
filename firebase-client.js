@@ -258,6 +258,12 @@ async function updateMemberAvisosSeen(code, memberId, avisosSeen) {
   await updateDoc(doc(db, 'rooms', code, 'members', memberId), { avisosSeen });
 }
 
+async function updateMemberActivitySeenAt(code, memberId, activitySeenAt) {
+  const user = requireUser();
+  if (user.uid !== memberId) throw new Error('NOT_YOUR_MEMBER_RECORD');
+  await updateDoc(doc(db, 'rooms', code, 'members', memberId), { activitySeenAt: Number(activitySeenAt) || 0 });
+}
+
 async function updateRoomTeacherAlertsSeen(code, seenAt) {
   requireUser();
   await updateDoc(doc(db, 'rooms', code), { teacherAlertsSeenAt: seenAt });
@@ -748,6 +754,7 @@ window.molbankFirebase = {
   subscribeRoomLeaderboard,
   updateMemberProgress,
   updateMemberAvisosSeen,
+  updateMemberActivitySeenAt,
   updateRoomTeacherAlertsSeen,
   updateRoomTeacherNotifRead,
   clearRoomTeacherNotifHistory,

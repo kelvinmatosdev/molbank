@@ -80,7 +80,13 @@
   <div class="screen" id="screen-home">
     <div class="topbar">
       <div class="greeting"><p>Olá,</p><h2 id="studentGreetName">Aluno</h2></div>
-      <div class="avatar" id="studentAvatar" onclick="goTo('perfil')">A</div>
+      <div class="student-topbar-actions">
+        <button class="student-notification-bell" id="studentNotificationBell" type="button" onclick="openStudentNotifications()" aria-label="Abrir notificações" style="display:none;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+          <span class="student-notification-badge" id="studentNotificationBadge" style="display:none;"></span>
+        </button>
+        <div class="avatar" id="studentAvatar" onclick="goTo('perfil')">A</div>
+      </div>
     </div>
     <div class="content" id="homeContent">
       <div id="homeNoRoom" style="display:none; text-align:center; padding:36px 8px;">
@@ -116,12 +122,20 @@
           <div class="quick-item" onclick="goTo('attendanceCalendar')"><div class="ic">📅</div><span>Frequência</span></div>
         </div>
 
-        <div class="section-title">Últimos lançamentos</div>
-        <div id="activityList"></div>
       </div>
     </div>
     <button id="joinFab" onclick="openJoinModal()" style="position:absolute; right:16px; bottom:86px; width:42px; height:42px; border-radius:50%; background:var(--orange); color:#fff; border:none; font-size:20px; font-weight:700; box-shadow:0 6px 16px rgba(46,196,182,.4); cursor:pointer; z-index:15;">+</button>
     <div class="bottomnav" id="navStudent"></div>
+  </div>
+
+  <!-- STUDENT: NOTIFICAÇÕES -->
+  <div class="screen" id="screen-student-notif">
+    <div class="topbar"><div class="greeting"><p><a style="color:var(--gray); font-size:11px; cursor:pointer;" onclick="goTo('home')">‹ Início</a></p><h2>Notificações</h2></div></div>
+    <div class="content">
+      <div class="section-title">Últimos lançamentos</div>
+      <div id="studentNotificationList"></div>
+    </div>
+    <div class="bottomnav" id="navStudentNotifications"></div>
   </div>
 
   <!-- STUDENT: CALENDÁRIO DE FREQUÊNCIA -->

@@ -1233,6 +1233,7 @@ function refreshProgressView(code){
 
   if(state.role !== 'aluno' || state.roomCode !== code) return;
   if(activeScreen === 'screen-home') renderHome();
+  else if(activeScreen === 'screen-student-notif') renderStudentNotifications();
   else if(activeScreen === 'screen-attendance-calendar') renderStudentAttendanceCalendar();
   else if(activeScreen === 'screen-notas') renderNotas();
   else if(activeScreen === 'screen-ranking') renderRanking();
@@ -1470,6 +1471,7 @@ function goTo(page){
   if(page==='perfil'){ renderPerfil(); switchScreen('screen-perfil'); buildNav('navPerfil','perfil'); }
   if(page==='notas'){ renderNotas(); switchScreen('screen-notas'); buildNav('navNotas','home'); }
   if(page==='home'){ renderHome(); switchScreen('screen-home'); buildNav('navStudent','home'); }
+  if(page==='studentNotif'){ renderStudentNotifications(); switchScreen('screen-student-notif'); buildNav('navStudentNotifications',null); }
   if(page==='attendanceCalendar'){ attendanceCalendarYear = new Date().getFullYear(); attendanceCalendarSelectedDate = ''; renderStudentAttendanceCalendar(); switchScreen('screen-attendance-calendar'); buildNav('navAttendanceCalendar','home'); }
   if(page==='teacher'){ renderTeacher(); switchScreen('screen-teacher'); buildNav('navTeacher','teacher'); }
   if(page==='teacherStudents'){ renderTeacher(); switchScreen('screen-teacher-students'); buildNav('navTeacherStudents','students'); }
@@ -1651,10 +1653,12 @@ function renderHome(){
   if(!me){
     document.getElementById('homeNoRoom').style.display = 'block';
     document.getElementById('homeWithRoom').style.display = 'none';
+    document.getElementById('studentNotificationBell').style.display = 'none';
     return;
   }
   document.getElementById('homeNoRoom').style.display = 'none';
   document.getElementById('homeWithRoom').style.display = 'block';
+  document.getElementById('studentNotificationBell').style.display = 'flex';
   const room = rooms[state.roomCode];
   renderStudentAvisosCard(room);
   document.getElementById('homeBalance').innerHTML = me.coins + '<span>mol</span>';
@@ -1679,12 +1683,32 @@ function renderHome(){
   const hasLowGrade = (me.notaHistory || []).some(entry=>Number(entry.nota) + (Number(entry.bonus) || 0) < 6);
   document.getElementById('missionBadge').style.display = (hasLowGrade && !me.mission) ? 'flex' : 'none';
 
-  const list = document.getElementById('activityList');
+  updateStudentNotificationBadge(me);
+}
+
+function getStudentUnreadActivityCount(student){
+  const seenAt = Number(student?.activitySeenAt) || 0;
+  return (student?.activity || []).filter(item=>Number(item.ts) > seenAt).length;
+}
+
+function updateStudentNotificationBadge(student=getMe()){
+  const badge = document.getElementById('studentNotificationBadge');
+  if(!badge) return;
+  const count = getStudentUnreadActivityCount(student);
+  badge.style.display = count ? 'block' : 'none';
+  badge.textContent = count > 9 ? '9+' : String(count);
+}
+
+function renderStudentActivityList(containerId, student){
+  const list = document.getElementById(containerId);
+  if(!list) return;
   list.innerHTML = '';
-  if(me.activity.length === 0){
-    list.innerHTML = `<p style="font-size:12px; color:var(--gray); text-align:center; padding:14px 0;">Nada ainda por aqui.</p>`;
+  const activity = [...(student?.activity || [])].sort((a,b)=>(Number(b.ts)||0)-(Number(a.ts)||0));
+  if(activity.length === 0){
+    list.innerHTML = `<p style="font-size:12px; color:var(--gray); text-align:center; padding:14px 0;">Nenhuma notificação por enquanto.</p>`;
+    return;
   }
-  me.activity.forEach(a=>{
+  activity.forEach(a=>{
     const row = document.createElement('div');
     row.className = 'activity-item';
     const isMissionActivity = /^Missão (solicitada|autorizada|recusada|concluída):/i.test(a.label || '');
@@ -1692,6 +1716,33 @@ function renderHome(){
     row.innerHTML = `<div class="activity-ic ${a.pos?'pos':'neg'}">${escapeAvisoText(a.icon || '')}</div><div class="activity-text"><p>${escapeAvisoText(formatMissionActivityLabel(a.label))}</p><span>${isMissionActivity ? formatActivityDate(a.ts) : timeAgo(a.ts)}</span></div>${amount !== 0 || !isMissionActivity ? `<div class="activity-amount ${a.pos?'pos':'neg'}">${a.pos?'+':''}${amount}${isMissionActivity && amount !== 0 ? ' mol' : ''}</div>` : ''}`;
     list.appendChild(row);
   });
+}
+
+function renderStudentNotifications(){
+  renderStudentActivityList('studentNotificationList', getMe());
+}
+
+async function openStudentNotifications(){
+  const student = getMe();
+  if(!student){ showToast('Entre em uma turma para ver as notificações.'); return; }
+  goTo('studentNotif');
+  const unread = (student.activity || []).filter(item=>Number(item.ts) > (Number(student.activitySeenAt) || 0));
+  if(!unread.length) return;
+  const previousSeenAt = Number(student.activitySeenAt) || 0;
+  const seenAt = Math.max(...unread.map(item=>Number(item.ts) || 0));
+  if(!seenAt) return;
+  student.activitySeenAt = seenAt;
+  updateStudentNotificationBadge(student);
+  try{
+    const room = rooms[state.roomCode];
+    if(room?.isCloud && student.uid){
+      await (await firebaseApi()).updateMemberActivitySeenAt(room.code, student.uid, seenAt);
+    }
+  }catch(error){
+    if(Number(student.activitySeenAt) === seenAt) student.activitySeenAt = previousSeenAt;
+    updateStudentNotificationBadge(student);
+    showToast('Não consegui marcar as notificações como lidas. Confira a conexão e as regras.');
+  }
 }
 
 let attendanceCalendarYear = new Date().getFullYear();
