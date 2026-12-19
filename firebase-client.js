@@ -209,7 +209,7 @@ async function getRoom(code) {
 
 async function getRoomMembers(code) {
   const snapshot = await getDocs(collection(db, 'rooms', code, 'members'));
-  return snapshot.docs.map((member) => member.data());
+  return snapshot.docs.map((member) => ({ ...member.data(), uid: member.id }));
 }
 
 async function getRoomLeaderboard(code) {
@@ -412,7 +412,7 @@ async function loadRoomBundle(code) {
   const room = await getRoom(code);
   if (!room) return null;
   const [members, avisos] = await Promise.all([getRoomMembers(code), getRoomAnnouncements(code)]);
-  if (Number(room.leaderboardVersion) < 1) {
+  if (Number(room.leaderboardVersion) < 2 && members.length > 0) {
     const existingRows = await getDocs(collection(db, 'rooms', code, 'leaderboard'));
     const existingIds = new Set(existingRows.docs.map((item) => item.id));
     const batch = writeBatch(db);
@@ -425,7 +425,7 @@ async function loadRoomBundle(code) {
         coins: Math.max(0, Number(member.coins) || 0),
       });
     });
-    batch.update(doc(db, 'rooms', code), { leaderboardVersion: 1 });
+    batch.update(doc(db, 'rooms', code), { leaderboardVersion: 2 });
     await batch.commit();
   }
   return {
