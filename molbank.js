@@ -1689,7 +1689,7 @@ function renderHome(){
     row.className = 'activity-item';
     const isMissionActivity = /^Missão (solicitada|autorizada|recusada|concluída):/i.test(a.label || '');
     const amount = Number(a.amount) || 0;
-    row.innerHTML = `<div class="activity-ic ${a.pos?'pos':'neg'}">${a.icon}</div><div class="activity-text"><p>${formatMissionActivityLabel(a.label)}</p><span>${isMissionActivity ? formatActivityDate(a.ts) : timeAgo(a.ts)}</span></div>${amount !== 0 || !isMissionActivity ? `<div class="activity-amount ${a.pos?'pos':'neg'}">${a.pos?'+':''}${a.amount}${isMissionActivity && amount !== 0 ? ' mol' : ''}</div>` : ''}`;
+    row.innerHTML = `<div class="activity-ic ${a.pos?'pos':'neg'}">${escapeAvisoText(a.icon || '')}</div><div class="activity-text"><p>${escapeAvisoText(formatMissionActivityLabel(a.label))}</p><span>${isMissionActivity ? formatActivityDate(a.ts) : timeAgo(a.ts)}</span></div>${amount !== 0 || !isMissionActivity ? `<div class="activity-amount ${a.pos?'pos':'neg'}">${a.pos?'+':''}${amount}${isMissionActivity && amount !== 0 ? ' mol' : ''}</div>` : ''}`;
     list.appendChild(row);
   });
 }
@@ -1934,7 +1934,7 @@ function renderNotas(){
     me.notaHistory.forEach((h, idx)=>{
       const row = document.createElement('div');
       row.className = 'activity-item';
-      row.innerHTML = `<div class="activity-ic pos">📊</div><div class="activity-text"><p>${provaLabel(me, idx)} — ${formatNotaComBonus(h.nota, h.bonus)}</p><span>${h.date}</span></div><div class="activity-amount pos">+${h.mol}</div>`;
+      row.innerHTML = `<div class="activity-ic pos">📊</div><div class="activity-text"><p>${escapeAvisoText(provaLabel(me, idx))} — ${formatNotaComBonus(h.nota, h.bonus)}</p><span>${escapeAvisoText(h.date)}</span></div><div class="activity-amount pos">+${Number(h.mol) || 0}</div>`;
       histBox.appendChild(row);
     });
   }
@@ -2076,7 +2076,7 @@ function openNotaPicker(itemIdx){
   const list = document.getElementById('notaPickerList');
   list.innerHTML = me.notaHistory.map((h, idx)=>`
     <button onclick="confirmNotaPicker(${itemIdx}, ${h.id})" style="display:flex; justify-content:space-between; align-items:center; width:100%; text-align:left; background:var(--gray-light); color:var(--text-primary); border:none; padding:13px 14px; border-radius:14px; font-family:inherit; margin-bottom:8px; cursor:pointer;">
-      <span style="font-size:13px; font-weight:600;">${provaLabel(me, idx)}<span style="display:block; font-size:10.5px; color:var(--gray); font-weight:500;">${h.date}</span></span>
+      <span style="font-size:13px; font-weight:600;">${escapeAvisoText(provaLabel(me, idx))}<span style="display:block; font-size:10.5px; color:var(--gray); font-weight:500;">${escapeAvisoText(h.date)}</span></span>
       <span style="font-family:'Space Grotesk', sans-serif; font-weight:700; color:var(--orange);">${formatNotaComBonus(h.nota, h.bonus)}</span>
     </button>`).join('');
   overlay.style.display = 'flex';
@@ -2193,8 +2193,8 @@ function renderMissionOrderList(containerId, room){
       const statusColor = s.mission.status==='autorizada' ? 'var(--green)' : 'var(--gray)';
       return `<div class="rank-row" style="background:var(--gray-light);">
         <div class="rank-pos">${i+1}º</div>
-        <div class="rank-avatar">${s.nome[0].toUpperCase()}</div>
-        <div class="rank-name">${s.nome}<span style="display:block; font-size:10.5px; color:var(--gray); font-weight:500;">${MISSION_TYPES[s.mission.type].title} · ${missionNoteLabel(s,s.mission.targetNoteId)}</span></div>
+        <div class="rank-avatar">${escapeAvisoText((s.nome || 'A')[0].toUpperCase())}</div>
+        <div class="rank-name">${escapeAvisoText(s.nome)}<span style="display:block; font-size:10.5px; color:var(--gray); font-weight:500;">${MISSION_TYPES[s.mission.type].title} · ${escapeAvisoText(missionNoteLabel(s,s.mission.targetNoteId))}</span></div>
         <div style="font-size:11px; font-weight:700; color:${statusColor};">${statusLabel}</div>
       </div>`;
     }).join('');
@@ -2232,7 +2232,7 @@ function renderMissao(){
       <span class="mission-status ${statusClass}">${statusLabel}</span>
       <h3>${typeInfo.title}</h3>
       <p>${typeInfo.desc}</p>
-      <p>Nota escolhida: <b>${missionNoteLabel(me, m.targetNoteId)}</b></p>
+      <p>Nota escolhida: <b>${escapeAvisoText(missionNoteLabel(me, m.targetNoteId))}</b></p>
       <div class="mission-reward">Recompensa: +2 mol-edas ao concluir · máx. 5 min de apresentação</div>
       ${posInfo}
     </div>`;
@@ -2271,7 +2271,7 @@ function openMissionNotePicker(type){
   const list = document.getElementById('notaPickerList');
   list.innerHTML = eligible.map(({entry,index})=>`
     <button onclick="chooseMissionNote('${type}', '${String(entry.id)}')" style="display:flex; justify-content:space-between; align-items:center; width:100%; text-align:left; background:var(--gray-light); color:var(--text-primary); border:none; padding:13px 14px; border-radius:14px; font-family:inherit; margin-bottom:8px; cursor:pointer;">
-      <span style="font-size:13px; font-weight:600;">${provaLabel(me,index)}<span style="display:block; font-size:10.5px; color:var(--gray); font-weight:500;">${entry.date}</span></span>
+      <span style="font-size:13px; font-weight:600;">${escapeAvisoText(provaLabel(me,index))}<span style="display:block; font-size:10.5px; color:var(--gray); font-weight:500;">${escapeAvisoText(entry.date)}</span></span>
       <span style="font-family:'Space Grotesk', sans-serif; font-weight:700; color:var(--orange);">${formatNotaComBonus(entry.nota,entry.bonus)}</span>
     </button>`).join('');
   document.getElementById('notaPickerOverlay').style.display = 'flex';
@@ -2469,7 +2469,7 @@ function renderPerfil(){
     const room = rooms[code];
     const isActive = code === state.roomCode;
     return `<div class="profile-room-card" style="${isActive ? 'border:1.5px solid var(--orange); background:rgba(46,196,182,.06);' : ''}">
-      <div><p>${room.name}${isActive ? ' · ativa' : ''}</p><span>código: ${room.code}</span></div>
+      <div><p>${escapeAvisoText(room.name)}${isActive ? ' · ativa' : ''}</p><span>código: ${escapeAvisoText(room.code)}</span></div>
       ${isActive ? '' : `<button class="corner-btn" onclick="switchActiveRoom('${code}')">Ver essa</button>`}
       <button class="leave-btn" onclick="beginLeaveRoom('${code}')">Sair</button>
     </div>`;
@@ -2613,7 +2613,7 @@ function renderTeacherRooms(){
     const code = room.code;
     const card = document.createElement('div');
     card.className = 'room-card';
-    card.innerHTML = `<div class="ric">🏫</div><div class="rinfo"><p>${room.name}</p><span>Código ${room.code} · ${room.students.length} aluno(s)</span></div>
+    card.innerHTML = `<div class="ric">🏫</div><div class="rinfo"><p>${escapeAvisoText(room.name)}</p><span>Código ${escapeAvisoText(room.code)} · ${room.students.length} aluno(s)</span></div>
       <button onclick="event.stopPropagation(); confirmDeleteRoom('${code}')" style="background:none; border:none; color:var(--gray); font-size:16px; padding:6px; cursor:pointer; flex-shrink:0;">
         <svg width="1.1em" height="1.1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle;"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
       </button>`;
@@ -2955,8 +2955,8 @@ function renderFrequencia(){
       </div>`;
     row.innerHTML = `
       <div class="sm-top" style="cursor:default; ${marked ? 'opacity:.75;' : ''}">
-        <div class="rank-avatar">${s.nome[0].toUpperCase()}</div>
-        <div class="sm-name"><p>${s.nome}</p><span>${statusText}</span></div>
+        <div class="rank-avatar">${escapeAvisoText((s.nome || 'A')[0].toUpperCase())}</div>
+        <div class="sm-name"><p>${escapeAvisoText(s.nome)}</p><span>${statusText}</span></div>
       </div>
       ${buttons}`;
     list.appendChild(row);
@@ -3107,7 +3107,7 @@ function renderTeacher(){
       const div = document.createElement('div');
       div.className = 'teacher-mission-alert';
       div.style.borderColor = 'rgba(63,182,95,.35)'; div.style.background = 'rgba(63,182,95,.08)'; div.style.flexDirection = 'column'; div.style.alignItems = 'stretch';
-      div.innerHTML = `<p style="margin-bottom:4px; flex:unset;">${s.nome} — ${MISSION_TYPES[s.mission.type].title} · ${missionNoteLabel(s,s.mission.targetNoteId)} · 📅 ${formatDateFriendly(s.mission.presentationDate)} (autorizada)</p>
+      div.innerHTML = `<p style="margin-bottom:4px; flex:unset;">${escapeAvisoText(s.nome)} — ${MISSION_TYPES[s.mission.type].title} · ${escapeAvisoText(missionNoteLabel(s,s.mission.targetNoteId))} · 📅 ${formatDateFriendly(s.mission.presentationDate)} (autorizada)</p>
         <p style="font-size:11px; color:var(--gray); margin-bottom:8px; flex:unset;">Quanto melhorou a nota?</p>
         <div style="display:flex; gap:6px;">
           <button style="flex:1; background:#8A8A8A;" onclick="completeMission('${s.matricula}', 0)">Sem melhoria</button>
@@ -3124,14 +3124,14 @@ function renderTeacher(){
       const div = document.createElement('div');
       div.className = 'teacher-mission-alert';
       div.style.borderColor = 'rgba(59,125,240,.3)'; div.style.background = 'rgba(59,125,240,.08)';
-      let detail = `<b>${request.itemName}</b> (${request.cost} mol-edas)`;
+      let detail = `<b>${escapeAvisoText(request.itemName)}</b> (${Number(request.cost) || 0} mol-edas)`;
       if(request.requestType === 'bonus'){
         const entryIdx = (student?.notaHistory || []).findIndex(h=>h.id === request.entryId);
         const entry = entryIdx > -1 ? student.notaHistory[entryIdx] : null;
         const label = entry ? provaLabel(student, entryIdx) : 'nota selecionada';
-        detail = `<b>+${Number(request.value).toFixed(1)}</b> na ${label} (${entry ? entry.nota.toFixed(1) : '—'}) · ${request.cost} mol-edas`;
+        detail = `<b>+${Number(request.value).toFixed(1)}</b> na ${escapeAvisoText(label)} (${entry ? Number(entry.nota).toFixed(1) : '—'}) · ${Number(request.cost) || 0} mol-edas`;
       }
-      div.innerHTML = `<p>${request.studentName} pediu ${detail}</p>
+      div.innerHTML = `<p>${escapeAvisoText(request.studentName)} pediu ${detail}</p>
         <button style="background:var(--blue);" onclick="approveStoreRequest('${request.id}')">Aprovar</button>
         <button style="background:var(--red); margin-left:6px;" onclick="rejectStoreRequest('${request.id}')">Recusar</button>`;
       alerts.appendChild(div);
@@ -3184,7 +3184,7 @@ function renderTeacher(){
     queue.forEach((s,i)=>{
       const div = document.createElement('div');
       div.className = 'teacher-mission-alert';
-      div.innerHTML = `<p>${s.nome} pediu <b>${MISSION_TYPES[s.mission.type].title}</b> para melhorar <b>${missionNoteLabel(s,s.mission.targetNoteId)}</b> · 📅 ${formatDateFriendly(s.mission.presentationDate)}</p>
+      div.innerHTML = `<p>${escapeAvisoText(s.nome)} pediu <b>${MISSION_TYPES[s.mission.type].title}</b> para melhorar <b>${escapeAvisoText(missionNoteLabel(s,s.mission.targetNoteId))}</b> · 📅 ${formatDateFriendly(s.mission.presentationDate)}</p>
         <button onclick="authorizeMission('${s.matricula}')">Autorizar</button>
         <button style="background:var(--red); margin-left:6px;" onclick="rejectMission('${s.matricula}')">Recusar</button>`;
       alerts.appendChild(div);
@@ -3195,7 +3195,7 @@ function renderTeacher(){
     const div = document.createElement('div');
     div.className = 'teacher-mission-alert';
     div.style.borderColor = 'rgba(46,196,182,.3)'; div.style.background = 'rgba(46,196,182,.07)';
-    div.innerHTML = `<p>🛍️ ${a.nome} resgatou "${a.detail}" (${a.cost} mol)</p><button class="teacher-notif-item-read-btn" onclick="markTeacherNotificationRead('purchase','${a.id}')">Marcar como lida</button>`;
+    div.innerHTML = `<p>🛍️ ${escapeAvisoText(a.nome)} resgatou "${escapeAvisoText(a.detail)}" (${Number(a.cost) || 0} mol)</p><button class="teacher-notif-item-read-btn" onclick="markTeacherNotificationRead('purchase','${a.id}')">Marcar como lida</button>`;
     alerts.appendChild(div);
   });
 
@@ -3204,7 +3204,7 @@ function renderTeacher(){
     const div = document.createElement('div');
     div.className = 'teacher-mission-alert';
     div.style.borderColor = 'rgba(59,125,240,.3)'; div.style.background = 'rgba(59,125,240,.08)';
-    div.innerHTML = `<p>💬 ${getUnreadForTeacher(a, room)} comentário(s) novo(s) em "${a.titulo}"</p><button style="background:var(--blue);" onclick="closeRewardsManager(); openAvisoDetail(${a.id});">Ver</button><button class="teacher-notif-item-read-btn" onclick="markTeacherNotificationRead('comments','${a.id}')">Marcar como lida</button>`;
+    div.innerHTML = `<p>💬 ${getUnreadForTeacher(a, room)} comentário(s) novo(s) em "${escapeAvisoText(a.titulo)}"</p><button style="background:var(--blue);" onclick="closeRewardsManager(); openAvisoDetail(${a.id});">Ver</button><button class="teacher-notif-item-read-btn" onclick="markTeacherNotificationRead('comments','${a.id}')">Marcar como lida</button>`;
     alerts.appendChild(div);
   });
 
@@ -3253,8 +3253,8 @@ function renderTeacher(){
     card.innerHTML = `
       <div class="sm-top" onclick="${state.selectMode ? `toggleSelectStudent('${s.matricula}')` : `toggleStudent('${s.matricula}')`}">
         ${checkboxHtml}
-        <div class="rank-avatar">${s.nome[0].toUpperCase()}</div>
-        <div class="sm-name"><p>${s.nome}</p><span>${(()=>{const l=getLatestNota(s); return l ? formatNotaComBonus(l.nota, l.bonus) : 'sem nota'; })()}</span></div>
+        <div class="rank-avatar">${escapeAvisoText((s.nome || 'A')[0].toUpperCase())}</div>
+        <div class="sm-name"><p>${escapeAvisoText(s.nome)}</p><span>${(()=>{const l=getLatestNota(s); return l ? formatNotaComBonus(l.nota, l.bonus) : 'sem nota'; })()}</span></div>
         <div class="sm-balance">${s.coins} mol</div>
         <div class="sm-chevron ${isOpen?'open':''}">▾</div>
       </div>
@@ -3405,12 +3405,12 @@ function renderStudentCard(matricula){
       row.className = 'activity-item';
       if(isEditing){
         row.innerHTML = `<div class="activity-ic pos">📊</div>
-          <div class="activity-text"><p>${provaLabel(s, idx)}</p><span>${h.date}</span></div>
+          <div class="activity-text"><p>${escapeAvisoText(provaLabel(s, idx))}</p><span>${escapeAvisoText(h.date)}</span></div>
           <input type="text" id="editNotaInput-${h.id}" value="${h.nota.toFixed(1)}" style="width:56px; padding:6px 8px; border-radius:8px; border:1.5px solid #CCCCCC; background:#FFFFFF; color:#161616; font-family:inherit; font-size:12.5px; margin-right:6px;">
           <button onclick="saveEditedNota('${s.matricula}', ${h.id})" style="background:var(--green); color:#fff; border:none; padding:6px 10px; border-radius:8px; font-family:inherit; font-weight:700; font-size:11px; cursor:pointer;">Salvar</button>`;
       } else {
         row.innerHTML = `<div class="activity-ic pos">📊</div>
-          <div class="activity-text"><p>${provaLabel(s, idx)} — ${formatNotaComBonus(h.nota, h.bonus)}</p><span>${h.date}</span></div>
+          <div class="activity-text"><p>${escapeAvisoText(provaLabel(s, idx))} — ${formatNotaComBonus(h.nota, h.bonus)}</p><span>${escapeAvisoText(h.date)}</span></div>
           <div class="activity-amount pos" style="margin-right:8px;">+${h.mol}</div>
           <a onclick="startEditNota('${s.matricula}', ${h.id})" style="font-size:12.5px; color:var(--gray); text-decoration:underline; cursor:pointer;">editar</a>
           <a onclick="deleteNotaEntry('${s.matricula}', ${h.id})" style="font-size:12.5px; color:var(--red); text-decoration:underline; cursor:pointer; margin-left:8px;">excluir</a>`;
@@ -3433,7 +3433,7 @@ function renderStudentCard(matricula){
       const label = provaLabel(s, realIdx);
       const row = document.createElement('div');
       row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--gray-light);';
-      row.innerHTML = `<div><p style="font-size:12.5px; font-weight:600;">${label} <span style="color:var(--green);">+${h.bonus.toFixed(1)}</span></p><span style="font-size:10.5px; color:var(--gray);">${h.bonusReason || 'Concedido pelo professor'} · ${h.date}</span></div>
+      row.innerHTML = `<div><p style="font-size:12.5px; font-weight:600;">${escapeAvisoText(label)} <span style="color:var(--green);">+${Number(h.bonus).toFixed(1)}</span></p><span style="font-size:10.5px; color:var(--gray);">${escapeAvisoText(h.bonusReason || 'Concedido pelo professor')} · ${escapeAvisoText(h.date)}</span></div>
         <button style="background:rgba(230,80,80,.12); color:var(--red); border:none; padding:6px 10px; border-radius:9px; font-family:inherit; font-weight:700; font-size:11px; cursor:pointer;" onclick="revertNotaBonus('${s.matricula}', ${h.id})">Reverter</button>`;
       bonusBox.appendChild(row);
     });
