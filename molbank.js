@@ -2471,7 +2471,7 @@ function renderPerfil(){
     return `<div class="profile-room-card" style="${isActive ? 'border:1.5px solid var(--orange); background:rgba(46,196,182,.06);' : ''}">
       <div><p>${room.name}${isActive ? ' · ativa' : ''}</p><span>código: ${room.code}</span></div>
       ${isActive ? '' : `<button class="corner-btn" onclick="switchActiveRoom('${code}')">Ver essa</button>`}
-      <button class="leave-btn" onclick="leaveRoomCode('${code}')">Sair</button>
+      <button class="leave-btn" onclick="beginLeaveRoom('${code}')">Sair</button>
     </div>`;
   }).join('');
 }
@@ -2560,20 +2560,36 @@ async function changeAccountPassword(){
   }
 }
 
-function leaveRoomCode(code){
-  const room = rooms[code];
-  if(room) room.students = room.students.filter(s=>!s.isMe);
-  state.myRoomCodes = (state.myRoomCodes||[]).filter(c=>c!==code);
-  if(state.roomCode === code){
-    state.roomCode = state.myRoomCodes.length ? state.myRoomCodes[0] : '';
+function beginLeaveRoom(code, navigateHome = false){
+  if(!code) return;
+  showGenericConfirm(
+    'Sair da turma?',
+    'Se confirmar, suas notas, mol-edas, frequência, missões, pedidos e comentários nesta turma serão apagados permanentemente. Você não poderá recuperar esses dados. Essa ação não pode ser desfeita.',
+    ()=>leaveRoomCode(code, navigateHome),
+  );
+}
+
+async function leaveRoomCode(code, navigateHome = false){
+  try{
+    const api = await firebaseApi();
+    await api.leaveRoom(code);
+    stopCloudRoomProgressSync(code);
+    delete rooms[code];
+    state.myRoomCodes = (state.myRoomCodes||[]).filter(c=>c!==code);
+    if(state.roomCode === code){
+      state.roomCode = state.myRoomCodes[0] || '';
+    }
+    renderPerfil();
+    renderHome();
+    if(navigateHome) goTo('home');
+    showToast('Você saiu da turma e os dados foram excluídos.');
+  }catch(error){
+    showToast(firebaseErrorMessage(error));
   }
-  showToast('Você saiu da turma');
-  renderPerfil();
 }
 
 function leaveRoom(){
-  leaveRoomCode(state.roomCode);
-  goTo('home');
+  beginLeaveRoom(state.roomCode, true);
 }
 
 /* =====================================================================

@@ -14,6 +14,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-auth.js';
 import {
   addDoc,
+  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
@@ -412,21 +413,17 @@ async function loadRoomBundle(code) {
   const room = await getRoom(code);
   if (!room) return null;
   const [members, avisos] = await Promise.all([getRoomMembers(code), getRoomAnnouncements(code)]);
-  if (Number(room.leaderboardVersion) < 2 && members.length > 0) {
-    const existingRows = await getDocs(collection(db, 'rooms', code, 'leaderboard'));
-    const existingIds = new Set(existingRows.docs.map((item) => item.id));
-    const batch = writeBatch(db);
-    members.forEach((member) => {
+  if (Number(room.leaderboardVersion) < 3 && members.length > 0) {
+    await Promise.all(members.map((member) => {
       const uid = String(member.uid || member.matricula || '');
-      if (!uid || existingIds.has(uid)) return;
-      batch.set(doc(db, 'rooms', code, 'leaderboard', uid), {
+      if (!uid) return Promise.resolve();
+      return setDoc(doc(db, 'rooms', code, 'leaderboard', uid), {
         uid,
         nome: String(member.nome || 'Aluno'),
         coins: Math.max(0, Number(member.coins) || 0),
-      });
-    });
-    batch.update(doc(db, 'rooms', code), { leaderboardVersion: 2 });
-    await batch.commit();
+      }, { merge: true });
+    }));
+    await updateDoc(doc(db, 'rooms', code), { leaderboardVersion: 3 });
   }
   return {
     ...room,
@@ -670,6 +667,40 @@ async function joinRoom(code, name) {
   return loadStudentRoomBundle(code);
 }
 
+async function leaveRoom(code) {
+  const user = requireUser();
+  const memberRef = doc(db, 'rooms', code, 'members', user.uid);
+  const userRef = doc(db, 'users', user.uid);
+  const [memberSnapshot, storeRequests, absenceRequests, announcements] = await Promise.all([
+    getDoc(memberRef),
+    getDocs(query(collection(db, 'rooms', code, 'storeRequests'), where('memberUid', '==', user.uid))),
+    getDocs(query(collection(db, 'rooms', code, 'absenceRequests'), where('studentUid', '==', user.uid))),
+    getDocs(collection(db, 'rooms', code, 'announcements')),
+  ]);
+
+  const commentsByUser = await Promise.all(announcements.docs.map((announcement) => getDocs(query(
+    collection(db, 'rooms', code, 'announcements', announcement.id, 'comments'),
+    where('autorUid', '==', user.uid),
+  ))));
+
+  const accessBatch = writeBatch(db);
+  if (memberSnapshot.exists()) accessBatch.delete(memberRef);
+  accessBatch.delete(doc(db, 'rooms', code, 'leaderboard', user.uid));
+  accessBatch.update(userRef, { roomCodes: arrayRemove(code) });
+  await accessBatch.commit();
+
+  const refsToDelete = [
+    ...storeRequests.docs.map((item) => item.ref),
+    ...absenceRequests.docs.map((item) => item.ref),
+    ...commentsByUser.flatMap((snapshot) => snapshot.docs.map((item) => item.ref)),
+  ];
+  for (let offset = 0; offset < refsToDelete.length; offset += 450) {
+    const batch = writeBatch(db);
+    refsToDelete.slice(offset, offset + 450).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
+}
+
 async function deleteRoom(code) {
   const user = requireUser();
   const roomRef = doc(db, 'rooms', code);
@@ -735,6 +766,7 @@ window.molbankFirebase = {
   listTeacherRooms,
   listStudentRooms,
   createRoom,
+  leaveRoom,
   saveRoomSchedule,
   subscribeRoomSchedule,
   submitAbsenceRequest,
